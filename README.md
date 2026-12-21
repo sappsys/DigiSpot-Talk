@@ -1,6 +1,6 @@
 # DroidStar Android
 
-Android builds of [DroidStar](https://github.com/nostar/DroidStar), tracking upstream **0.45.07**. The current public release is **0.45.07d** (Android APK and Windows x64 zip). Local builds report **0.45.07e**.
+Android builds of [DroidStar](https://github.com/nostar/DroidStar), tracking upstream **0.45.07**. The current public release is **0.45.07e** (Android APK and Windows x64 zip).
 
 DroidStar is a free, GPL digital ham radio app: DMR on BrandMeister, YSF, M17, P25, NXDN, D-STAR, and AllStar. You need an amateur licence. The phone talks to the network the way a hotspot would.
 
@@ -16,7 +16,7 @@ The iOS app, TestFlight invites, and that changelog stay with VU3LVO. Questions 
 
 ## What this line does
 
-- Builds Android from the current upstream sources. Upstream 0.45.07 is the base of this letter line (public **0.45.07d**).
+- Builds Android from the current upstream sources. Upstream 0.45.07 is the base of this letter line (public **0.45.07e**).
 - Merges later upstream updates and ships them as the next Android build.
 - Leaves the iOS project intact. Android work is in the `android/` package and `Q_OS_ANDROID` sections. Windows packaging lives in `windows/` with `Q_OS_WIN` / desktop gates — same product tree, not a fork.
 

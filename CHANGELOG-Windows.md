@@ -4,9 +4,9 @@ Windows letter releases of DroidStar. Upstream notes stay with VU3LVO: [vu3lvo.c
 
 Android and Windows share the same product letter for this line (`0.45.07a`, then `b`, and so on). A letter is assigned only when that build is updated on the public repo. A new upstream version starts again at `a`. Shared features added on either platform are brought across to the other before the next letter ships, unless a note here marks them as platform-only (for example Android APK updates, or Windows USB serial dongles).
 
-## Unreleased
+## 0.45.07e
 
-Not on the public repo yet. These notes move under the next letter when that update is published. Local builds already report **0.45.07e**, matching Android.
+Package name `DroidStar-0.45.07e-windows-x64` (folder or zip). Shared letter with Android. Requires Windows 10 1809 or later.
 
 - Settings → Maintenance is clearer: one "Update all lists" button, plainly named "Update reflector lists" and "Update DMR / NXDN IDs" buttons, a short explanation, and a message when the update finishes or a list could not be downloaded (the previous copy is kept). The buttons are disabled while an update runs.
 
