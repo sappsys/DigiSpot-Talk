@@ -18,7 +18,7 @@ QMAKE_LFLAGS_WINDOWS += --enable-stdcall-fixup
 # Package code = major * 1000000 + sub-release * 1000 + patch: 1.0.0 -> 1000000, 1.2.13 -> 1002013.
 # (DroidStar-era builds ended at 450706, so every 1.x build installs over them.)
 # ---------------------------------------------------------------------------
-DIGISPOTTALK_VERSION = 1.0.1
+DIGISPOTTALK_VERSION = 1.0.2
 
 DS_VERSION_PARTS = $$split(DIGISPOTTALK_VERSION, .)
 count(DS_VERSION_PARTS, 3, !=): error("DIGISPOTTALK_VERSION must look like 1.0.0")

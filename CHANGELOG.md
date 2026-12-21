@@ -4,6 +4,11 @@ Android and Windows share each version. Changes that apply to one platform only 
 
 Older lettered releases (up to 0.45.07f): [Android](docs/history/DroidStar-Android-0.45.md), [Windows](docs/history/DroidStar-Windows-0.45.md).
 
+## 1.0.2
+
+- **Windows:** the app tells you when a new version is out and can install it for you: it downloads the release, checks it, replaces its own files and restarts. About has the same Update button as on Android. This works for versions after 1.0.2; get 1.0.2 itself from the releases page.
+- **Android:** the top bar no longer sits behind the camera.
+
 ## 1.0.1
 
 - **Windows:** USB AMBE sticks and MMDVM modems plugged in while the app is running now appear in the lists, and "Rescan devices" really looks for them. Before, they were only found when the app started.
