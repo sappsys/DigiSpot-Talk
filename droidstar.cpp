@@ -298,6 +298,10 @@ void DroidStar::discover_devices()
 
 void DroidStar::download_file(QString f, bool u)
 {
+    // A maintenance batch waits for this file too, even if it is already downloading.
+    if (m_listBatchActive && !u) {
+        m_listBatchPending.insert(f.startsWith('/') ? f.mid(1) : f);
+    }
     // Connect taps and mode switches ask again while a missing file is still downloading.
     if (m_downloadsInFlight.contains(f)) {
         return;
@@ -314,7 +318,10 @@ void DroidStar::download_file(QString f, bool u)
         connect(http, SIGNAL(file_downloaded(QString)), this, SLOT(file_downloaded(QString)));
     }
     connect(httpThread, SIGNAL(finished()), http, SLOT(deleteLater()));
-    connect(httpThread, &QThread::finished, this, [this, f]() { m_downloadsInFlight.remove(f); });
+    connect(httpThread, &QThread::finished, this, [this, f]() {
+        m_downloadsInFlight.remove(f);
+        list_batch_file_done(f.startsWith('/') ? f.mid(1) : f);
+    });
     connect(httpThread, &QThread::finished, httpThread, &QObject::deleteLater);
     httpThread->start();
 }
@@ -324,8 +331,52 @@ void DroidStar::url_downloaded(QString url)
     emit update_log("Downloaded " + url);
 }
 
+bool DroidStar::update_lists(bool hosts, bool ids)
+{
+    if (m_listBatchActive || (!hosts && !ids)) {
+        return false;
+    }
+    m_listBatchActive = true;
+    m_listBatchPending.clear();
+    m_listBatchOk.clear();
+    m_listBatchFailed.clear();
+    if (hosts) {
+        update_host_files();
+    }
+    if (ids) {
+        update_dmr_ids();
+    }
+    if (m_listBatchPending.isEmpty()) {
+        // Nothing was requested (should not happen); report rather than stay busy.
+        m_listBatchActive = false;
+        emit listsUpdateFinished(0, 0, QString());
+    }
+    return true;
+}
+
+void DroidStar::list_batch_file_done(const QString &file)
+{
+    if (!m_listBatchActive || !m_listBatchPending.remove(file)) {
+        return;
+    }
+    // HttpManager emits file_downloaded (queued before its thread finishes) only after
+    // the new copy has been committed; no signal means the old copy was kept.
+    if (!m_listBatchOk.contains(file)) {
+        m_listBatchFailed.append(file);
+    }
+    if (m_listBatchPending.isEmpty()) {
+        m_listBatchActive = false;
+        m_listBatchFailed.sort();
+        emit listsUpdateFinished(m_listBatchOk.size(), m_listBatchFailed.size(),
+                                 m_listBatchFailed.join(QStringLiteral(", ")));
+    }
+}
+
 void DroidStar::file_downloaded(QString filename)
 {
+    if (m_listBatchActive && m_listBatchPending.contains(filename)) {
+        m_listBatchOk.insert(filename);
+    }
     emit update_log("Updated " + filename);
     bool hostsChangedForCurrentMode = false;
     if(filename == "dplus.txt" && m_protocol == "REF"){

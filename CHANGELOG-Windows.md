@@ -8,6 +8,8 @@ Android and Windows share the same product letter for this line (`0.45.07a`, the
 
 Not on the public repo yet. These notes move under the next letter when that update is published. Local builds already report **0.45.07e**, matching Android.
 
+- Settings → Maintenance is clearer: one "Update all lists" button, plainly named "Update reflector lists" and "Update DMR / NXDN IDs" buttons, a short explanation, and a message when the update finishes or a list could not be downloaded (the previous copy is kept). The buttons are disabled while an update runs.
+
 ## 0.45.07d
 
 Package name `DroidStar-0.45.07d-windows-x64` (folder or zip). Shared letter with Android. Requires Windows 10 1809 or later.

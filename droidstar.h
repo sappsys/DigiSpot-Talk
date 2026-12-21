@@ -99,6 +99,9 @@ signals:
     void cc_changed(int);
     void update_data();
     void update_log(QString);
+    // Maintenance "Update" buttons: every file of the batch has finished. failed lists
+    // the files that could not be fetched (their previous copies are kept).
+    void listsUpdateFinished(int updated, int failedCount, const QString &failed);
     void open_vocoder_dialog();
     void update_settings();
     void connect_status_changed(int c);
@@ -339,6 +342,10 @@ public slots:
     void update_custom_hosts(QString);
     void update_dmr_ids();
     void update_nxdn_ids();
+    // Maintenance: refresh reflector lists and/or ID databases as one tracked batch,
+    // then emit listsUpdateFinished. Returns false if a batch is already running.
+    bool update_lists(bool hosts, bool ids);
+    bool lists_update_running() const { return m_listBatchActive; }
     void process_mode_change(const QString &m);
     void process_host_change(const QString &h);
     void dtmf_send_clicked(QString);
@@ -675,6 +682,12 @@ private:
     bool write_settings_export(const QString &path);
     // Host files already being fetched; a second request for the same file is dropped.
     QSet<QString> m_downloadsInFlight;
+    // Maintenance update batch (update_lists): files still pending, and how they ended.
+    bool m_listBatchActive = false;
+    QSet<QString> m_listBatchPending;
+    QSet<QString> m_listBatchOk;
+    QStringList m_listBatchFailed;
+    void list_batch_file_done(const QString &file);
 
     void publish_app_update(const QString &phase, const QString &available, bool newer, int percent, const QString &detail);
     void settle_app_update_reply(QNetworkReply *reply);

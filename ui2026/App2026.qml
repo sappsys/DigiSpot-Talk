@@ -60,6 +60,7 @@ ApplicationWindow {
         property real spkVolume: 1.0
         property real spkPreampDb: 6.0
         property int rxJitterMs: 200
+        property bool listsUpdating: false
         property bool agc: true
         property int dmrSlot: 1
         property int dmrCc: 1
@@ -2001,16 +2002,27 @@ ApplicationWindow {
         window._evaluateAutoScan(false)
     }
 
-    function updateHostFiles() {
+    // Maintenance: one tracked batch at a time; onListsUpdateFinished reports the result.
+    function _startListUpdate(hosts, ids, message) {
         if (!droidstar) return
-        droidstar.update_host_files()
-        notify(qsTr("Updating host lists…"), "", null, "info")
+        if (appState.listsUpdating || !droidstar.update_lists(hosts, ids)) {
+            notify(qsTr("An update is already running."), "", null, "info")
+            return
+        }
+        appState.listsUpdating = true
+        notify(message, "", null, "info")
+    }
+
+    function updateHostFiles() {
+        _startListUpdate(true, false, qsTr("Updating reflector lists…"))
     }
 
     function updateIdFiles() {
-        if (!droidstar) return
-        droidstar.update_dmr_ids()
-        notify(qsTr("Updating DMR ID database…"), "", null, "info")
+        _startListUpdate(false, true, qsTr("Updating DMR and NXDN IDs…"))
+    }
+
+    function updateAllLists() {
+        _startListUpdate(true, true, qsTr("Updating all lists…"))
     }
 
     // ── TX ──────────────────────────────────────────────────
@@ -2190,6 +2202,13 @@ ApplicationWindow {
         }
 
         function onUpdate_log(s) { window.appendLog(s) }
+        function onListsUpdateFinished(updated, failedCount, failed) {
+            appState.listsUpdating = false
+            if (failedCount === 0)
+                window.notify(qsTr("Lists updated"), "", null, "success")
+            else
+                window.notify(qsTr("Update failed for %1. The previous copies are kept.").arg(failed), "", null, "warning")
+        }
         function onRecentTgidsUpdated() {
             if (droidstar) appState.recentTgids = droidstar.loadRecentTGIDs()
         }

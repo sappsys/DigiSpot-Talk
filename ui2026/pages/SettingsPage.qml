@@ -1607,6 +1607,26 @@ Page {
                 content: ColumnLayout {
                     spacing: 12
 
+                    readonly property bool busy: !!(page.appState && page.appState.listsUpdating)
+
+                    Label {
+                        Layout.fillWidth: true
+                        text: qsTr("Refresh the reflector lists and radio ID databases. Only needed when a new reflector or ID is missing.")
+                        font.pixelSize: t.fsCaption
+                        wrapMode: Text.WordWrap
+                        color: t.textMuted
+                    }
+
+                    AppButton {
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        text: parent.busy ? qsTr("Updating…") : qsTr("Update all lists")
+                        glyph: "\uf019"
+                        tone: "primary"
+                        enabled: !parent.busy
+                        onClicked: if (page.app) page.app.updateAllLists()
+                    }
+
                     GridLayout {
                         Layout.fillWidth: true
                         columns: page.cols2
@@ -1615,14 +1635,16 @@ Page {
 
                         AppButton {
                             Layout.fillWidth: true
-                            text: qsTr("Update Hosts")
+                            text: qsTr("Update reflector lists")
                             glyph: "\uf233"
+                            enabled: !(page.appState && page.appState.listsUpdating)
                             onClicked: if (page.app) page.app.updateHostFiles()
                         }
                         AppButton {
                             Layout.fillWidth: true
-                            text: qsTr("Update ID Files")
+                            text: qsTr("Update DMR / NXDN IDs")
                             glyph: "\uf2c2"
+                            enabled: !(page.appState && page.appState.listsUpdating)
                             onClicked: if (page.app) page.app.updateIdFiles()
                         }
                         AppButton {
@@ -1636,22 +1658,6 @@ Page {
                                 page.app.clearRecentTalkgroups()
                                 page.app.notify(qsTr("Recent talkgroups cleared"), "", null, "success")
                             }
-                        }
-                    }
-
-                    AppButton {
-                        id: downloadButton
-                        Layout.fillWidth: true
-                        Layout.minimumWidth: 0
-                        text: qsTr("Download")
-                        glyph: "\uf019"
-                        tone: "primary"
-                        onClicked: {
-                            if (page.droidstarRef) {
-                                page.droidstarRef.update_host_files()
-                                page.droidstarRef.update_dmr_ids()
-                            }
-                            if (page.app) page.app.notify(qsTr("Download started"), "", null, "info")
                         }
                     }
                 }
