@@ -6,6 +6,8 @@ Android and Windows share the same product letter for this line (`0.45.07a`, the
 
 ## Unreleased
 
+Not on the public repo yet. These notes move under the next letter when that update is published. Local builds already report **0.45.07f**, matching Windows.
+
 - The app is now called **DigiSpot Talk**. It has a new Android package, `io.github.sappsys.digispottalk`, so it installs beside DroidStar instead of replacing it, and DroidStar will not offer it as an update. To keep your settings, export them in DroidStar (About → Settings) and restore the file here, then uninstall DroidStar. See the [README](README.md#moving-from-droidstar).
 - Removed the remaining iPhone, iPad and Mac code, and all donation buttons. The original authors are still credited in About.
 
