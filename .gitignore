@@ -26,3 +26,8 @@ dist/*-windows-x64/
 dist/*-windows-x64.zip
 dist/*-windows-x64-setup.exe
 build/windows/
+
+# Local AI assistant notes (project docs belong in README.md)
+CLAUDE.md
+CLAUDE.local.md
+.claude/

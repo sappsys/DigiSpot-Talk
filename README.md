@@ -44,9 +44,40 @@ That writes a self-contained folder under `dist/DroidStar-<version>-windows-x64/
 
 ### Versions, tests and CI
 
-The version lives in one place: `DROIDSTAR_UPSTREAM_VERSION` and `DROIDSTAR_LETTER` at the top of `DroidStar.pro`. The Android version name and package code, `APP_VERSION` on both platforms, the installer and the `dist/` file names are all derived from them. `scripts/version.sh` prints the result and `scripts/check-versions.sh` fails if anything disagrees (it also requires both changelogs to mention the current letter). GitHub Actions (`.github/workflows/ci.yml`) runs that check, the Qt Test suite under `tests/`, and an unsigned Android build.
+The version lives in one place: `DROIDSTAR_UPSTREAM_VERSION` and `DROIDSTAR_LETTER` at the top of `DroidStar.pro`. The Android version name and package code, `APP_VERSION` on both platforms, the installer and the `dist/` file names are all derived from them. `scripts/version.sh` prints the result and `scripts/check-versions.sh` fails if anything disagrees (it also requires both changelogs to mention the current letter). GitHub Actions (`.github/workflows/ci.yml`) runs that check, the Qt Test suite under `tests/`, an unsigned Android build and a 16 KB page-alignment check, on every push to `Main` and on release tags.
+
+Run the tests locally with `tests/run-tests.sh` (Qt 6.11.3 `gcc_64` kit); `SANITIZE=1 tests/run-tests.sh` adds the address and undefined-behaviour sanitizers.
+
+### Releasing
+
+1. Move the "Unreleased" notes in both changelogs under the letter being released, update the public version in this README, and run `scripts/check-versions.sh`.
+2. Commit, then build both platforms.
+3. Push `Main`, then push the tag: `git tag <version> && git push origin <version>`. The tag must match `scripts/version.sh`; it starts a CI run on the released commit.
+4. When CI passes, run `gh release create <version>` with the APK, the Windows zip and their `.sha256` files.
+5. Bump `DROIDSTAR_LETTER` and add a new "Unreleased" note. Keep that commit local until the next release, so the public `Main` always builds the released version.
 
 What 0.45.07 added upstream — QSO Replay, hardware PTT, Simple mode, the BrandMeister and TGIF password check, and the rest of that release — is described in VU3LVO's [changelog](https://www.vu3lvo.com/droidstar/changelog). Each Android letter is recorded in [CHANGELOG-Android.md](CHANGELOG-Android.md); each Windows letter in [CHANGELOG-Windows.md](CHANGELOG-Windows.md).
+
+## Working on the code
+
+| Path | Purpose |
+|---|---|
+| `main.cpp`, `droidstar.*` | App entry and the main controller exposed to QML |
+| `mode.*` | Base class for the protocol modes; each mode runs on its own thread |
+| `dmr.*`, `ysf.*`, `m17.*`, `p25.*`, `nxdn.*`, `ref.*`, `xrf.*`, `dcs.*`, `iax.*` | Network protocol modes |
+| `mbe/`, `imbe_vocoder/`, `codec2/` | Software vocoders |
+| `audioengine.*`, `AudioEnhancer.*` | Audio I/O, RX jitter buffer, AGC, Neural TX clarity |
+| `TranscriptionEngine.*`, `QsoReplay*` | On-device speech-to-text; QSO capture and playback |
+| `serialambe.*`, `serialmodem.*`, `androidserialport.*` | USB AMBE vocoders and MMDVM modems |
+| `ui2026/` | The QML UI; new files must be added to the resources in `DroidStar.pro` |
+| `android/`, `windows/`, `scripts/` | Platform packaging and build scripts |
+| `third_party/`, `tests/` | Bundled libraries; Qt Test suite |
+
+- Never log passwords, tokens or full login packets. Release builds drop debug and info messages; set `DROIDSTAR_VERBOSE_LOG=1` to bring them back.
+- Store passwords through `secretstore.*`, never as new plain-text settings. Saved BrandMeister and TGIF passwords only go to the masters allow-listed in `droidstar.cpp`.
+- Treat every network and serial byte as untrusted: check lengths before reading, and drop datagrams that are not from the connected peer (`Mode::is_from_peer`).
+- Record new or updated binaries in `third_party/VERSIONS` and `THIRD_PARTY_NOTICES.md`. They are in plain git, because GitHub refuses Git LFS uploads to a public fork.
+- If you add an on-device data directory that should stay out of cloud backup, add it to `android/res/xml/data_extraction_rules.xml` and `backup_rules.xml`.
 
 ## Taking upstream updates
 
