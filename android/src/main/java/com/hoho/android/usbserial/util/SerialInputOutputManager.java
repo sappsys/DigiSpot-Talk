@@ -19,9 +19,9 @@ import java.nio.ByteBuffer;
  *
  * @author mike wakerly (opensource@hoho.com)
  */
-public class SerialInputOutputManagerTest implements Runnable {
+public class SerialInputOutputManager implements Runnable {
 
-    private static final String TAG = SerialInputOutputManagerTest.class.getSimpleName();
+    private static final String TAG = SerialInputOutputManager.class.getSimpleName();
     public static boolean DEBUG = false;
     private static final int BUFSIZ = 8192;
 
@@ -60,12 +60,12 @@ public class SerialInputOutputManagerTest implements Runnable {
         void onRunError(Exception e);
     }
 
-    public SerialInputOutputManagerTest(UsbSerialPort serialPort) {
+    public SerialInputOutputManager(UsbSerialPort serialPort) {
         mSerialPort = serialPort;
         mReadBuffer = ByteBuffer.allocate(serialPort.getReadEndpoint().getMaxPacketSize());
     }
 
-    public SerialInputOutputManagerTest(UsbSerialPort serialPort, Listener listener) {
+    public SerialInputOutputManager(UsbSerialPort serialPort, Listener listener) {
         mSerialPort = serialPort;
         mListener = listener;
         mReadBuffer = ByteBuffer.allocate(serialPort.getReadEndpoint().getMaxPacketSize());

@@ -236,6 +236,7 @@ private:
     std::atomic<int> m_storageBudgetMb { 100 };
     std::atomic<int> m_maxOverSeconds { 600 };
     std::atomic<bool> m_stop { false };
+    std::atomic<bool> m_wakePending { false };
     bool m_recording { false };
     bool m_scanComplete { false };
     bool m_started { false };

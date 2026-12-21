@@ -405,3 +405,7 @@ void ios_keyboard_observer_init(DSKeyboardHeightCallback) {}
 void ios_set_chat_keyboard_mode(bool) {}
 
 #endif
+
+// iOS/macOS schedule notifications without a separate exact-alarm permission.
+bool ios_notifications_can_schedule_exact_alarms() { return true; }
+void ios_notifications_open_exact_alarm_settings() {}

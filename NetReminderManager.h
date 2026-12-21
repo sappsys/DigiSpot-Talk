@@ -31,6 +31,7 @@ class NetReminderManager : public QObject
     Q_OBJECT
     Q_PROPERTY(QVariantList nets READ nets NOTIFY netsChanged)
     Q_PROPERTY(bool notificationsAuthorized READ notificationsAuthorized NOTIFY permissionChanged)
+    Q_PROPERTY(bool exactAlarmsAllowed READ exactAlarmsAllowed NOTIFY permissionChanged)
     Q_PROPERTY(int activeNetsCount READ activeNetsCount NOTIFY netsChanged)
 
 public:
@@ -41,9 +42,11 @@ public:
 
     QVariantList nets() const { return m_enrichedNets; }
     bool notificationsAuthorized() const { return m_notificationsAuthorized; }
+    bool exactAlarmsAllowed() const { return m_exactAlarmsAllowed; }
     int activeNetsCount() const;
 
     Q_INVOKABLE void requestPermission();
+    Q_INVOKABLE void openExactAlarmSettings();
     Q_INVOKABLE QString saveNet(const QVariantMap &netData);
     Q_INVOKABLE void deleteNet(const QString &netId);
     Q_INVOKABLE void setNetEnabled(const QString &netId, bool enabled);
@@ -76,8 +79,11 @@ private:
     void onNativeNotificationDelivered(const QString &netId);
 
     QJsonArray m_nets;
+    bool m_readOnly = false;   // nets.json exists but could not be read: never overwrite it
     QVariantList m_enrichedNets;
     bool m_notificationsAuthorized { false };
+    bool m_exactAlarmsAllowed { true };
+    void refreshExactAlarmPermission();
     QTimer *m_countdownTimer { nullptr };
 };
 

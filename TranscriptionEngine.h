@@ -164,6 +164,7 @@ private:
         QString finalPath;
         qint64 minBytes { 0 };
         qint64 expectedBytes { 0 };
+        QByteArray sha256Hex; // lower-case hex; empty = size check only
     };
 
     struct ModelDownloadJob {
@@ -178,7 +179,11 @@ private:
         double progress { 0.0 };
         QNetworkReply *reply { nullptr };
         QFile *file { nullptr };
+        bool writeFailed { false };
+        QString writeError;
     };
+    void finishDownloadedStep(ModelDownloadJob *job, const DownloadStep &step, const QString &tempPath, qint64 size);
+    void verifyDownloadedStep(ModelDownloadJob *job, const DownloadStep &step, const QString &tempPath, qint64 size);
 
     void workerLoop();
     void wakeWorker();
@@ -226,6 +231,7 @@ private:
     std::atomic<bool> m_enabled { false };
     std::atomic<bool> m_logTranscripts { true };
     std::atomic<bool> m_stopWorker { false };
+    std::atomic<bool> m_ringFlushPending { false }; // set by onDisconnected(), applied by the worker
     std::atomic<bool> m_appleSpeechAuthorized { false };
     std::atomic<bool> m_appleSpeechDenied { false };
     std::atomic<bool> m_appleStartFailed { false };

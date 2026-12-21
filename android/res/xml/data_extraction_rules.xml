@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12+ backup rules (cloud backup and device-to-device transfer).
+     Qt on Android maps AppDataLocation to files/ and QSettings (GenericConfigLocation)
+     to files/settings/. Excluded:
+       settings/  - holds BrandMeister / TGIF / ASL passwords
+       replay/    - QSO Replay recordings of other stations and your own TX audio
+       models/    - Whisper / Parakeet / GTCRN models (hundreds of MB; would push the
+                    app past the 25 MB Auto Backup quota and make the whole backup fail)
+       updates/   - downloaded update APKs -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="file" path="settings/"/>
+        <exclude domain="file" path="replay/"/>
+        <exclude domain="file" path="models/"/>
+        <exclude domain="file" path="updates/"/>
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="file" path="settings/"/>
+        <exclude domain="file" path="replay/"/>
+        <exclude domain="file" path="models/"/>
+        <exclude domain="file" path="updates/"/>
+    </device-transfer>
+</data-extraction-rules>

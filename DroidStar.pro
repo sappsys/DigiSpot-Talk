@@ -10,12 +10,38 @@ win32:LIBS += -lws2_32 -lz
 # prefer a static runtime; do not force a fully static Qt link.
 win32-g++:QMAKE_LFLAGS += -static-libgcc -static-libstdc++
 QMAKE_LFLAGS_WINDOWS += --enable-stdcall-fixup
-VERSION = 0.45.07
+# ---------------------------------------------------------------------------
+# Version: the ONLY place to bump. Everything else (Android versionName/Code,
+# APP_VERSION on Android and Windows, the Inno Setup installer, dist/ file names)
+# is derived from these two lines. scripts/check-versions.sh verifies that.
+#   DROIDSTAR_UPSTREAM_VERSION  upstream DroidStar release this line tracks
+#   DROIDSTAR_LETTER            shared Android + Windows product letter, a..z
+# Package code = upstream digits * 100 + letter index (a = 1):
+#   0.45.07a -> 450701, 0.45.07d -> 450704, 0.45.08a -> 450801.
+# ---------------------------------------------------------------------------
+DROIDSTAR_UPSTREAM_VERSION = 0.45.07
+DROIDSTAR_LETTER = d
+
+DS_VERSION_PARTS = $$split(DROIDSTAR_UPSTREAM_VERSION, .)
+DS_VERSION_DIGITS = $$member(DS_VERSION_PARTS, 1)$$member(DS_VERSION_PARTS, 2)
+DS_LETTERS = a b c d e f g h i j k l m n o p q r s t u v w x y z
+DS_LETTER_INDEX =
+DS_COUNTER = 0
+for(ds_l, DS_LETTERS) {
+    DS_COUNTER = $$num_add($$DS_COUNTER, 1)
+    equals(ds_l, $$DROIDSTAR_LETTER): DS_LETTER_INDEX = $$DS_COUNTER
+}
+isEmpty(DS_LETTER_INDEX): error("DROIDSTAR_LETTER must be a single letter a..z")
+lessThan(DS_LETTER_INDEX, 10): DS_LETTER_INDEX = 0$$DS_LETTER_INDEX
+DROIDSTAR_VERSION = $${DROIDSTAR_UPSTREAM_VERSION}$${DROIDSTAR_LETTER}
+DROIDSTAR_VERSION_CODE = $${DS_VERSION_DIGITS}$${DS_LETTER_INDEX}
+
+VERSION = $$DROIDSTAR_UPSTREAM_VERSION
 RC_ICONS = images/droidstar.ico
 win32:RC_ICONS = images/droidstar_android.ico
 ICON = images/droidstar.icns
 # Same product letter as Android for this line. Packaging lives in windows/.
-win32:DEFINES += APP_VERSION=\\\"0.45.07d\\\"
+win32:DEFINES += APP_VERSION=\\\"$${DROIDSTAR_VERSION}\\\"
 win32:DEFINES += DROIDSTAR_WINDOWS=1
 macx:LIBS += -framework AVFoundation -framework Accelerate -framework Metal -framework MetalKit
 macx:DEFINES += GGML_USE_ACCELERATE GGML_USE_METAL
@@ -33,7 +59,7 @@ ios:DEFINES += GGML_USE_ACCELERATE GGML_USE_METAL
 ios:QMAKE_IOS_DEPLOYMENT_TARGET=15.1
 ios:QMAKE_TARGET_BUNDLE_PREFIX = org.dudetronics
 ios:QMAKE_BUNDLE = droidstar
-ios:VERSION = 0.45.07
+ios:VERSION = $$DROIDSTAR_UPSTREAM_VERSION
 ios:Q_ENABLE_BITCODE.name = ENABLE_BITCODE
 ios:Q_ENABLE_BITCODE.value = NO
 ios:QMAKE_MAC_XCODE_SETTINGS += Q_ENABLE_BITCODE
@@ -122,6 +148,13 @@ android:SOURCES += androidserialport.cpp android_platform.cpp
 
 # Desktop stand-ins for iOS bridges (Windows / Linux / macOS)
 !ios:!android:SOURCES += desktop_platform.cpp
+# Saved-password protection (secretstore.h): Android Keystore via SecretStore.java, Windows DPAPI,
+# Keychain on Apple platforms (secretstore_apple.mm), plaintext fallback elsewhere.
+HEADERS += secretstore.h
+!ios:!macx:SOURCES += secretstore.cpp
+ios|macx:OBJECTIVE_SOURCES += secretstore_apple.mm
+ios|macx:LIBS += -framework Security
+win32:LIBS += -lcrypt32
 
 # Non-iOS source files
 !ios:SOURCES += serialambe.cpp serialmodem.cpp
@@ -180,6 +213,7 @@ resources.files = main.qml fontawesome-webfont.ttf \
                   ui2026/components/AppTextField.qml \
                   ui2026/components/FormField.qml \
                   ui2026/components/ToggleRow.qml \
+                  ui2026/components/ToggleInfoCard.qml \
                   ui2026/components/ChipToggle.qml \
                   ui2026/components/SegmentedControl.qml \
                   ui2026/components/AppButton.qml \
@@ -343,15 +377,14 @@ SOURCES += \
 android:HEADERS += androidserialport.h
 macx:HEADERS += micpermission.h
 !ios:HEADERS += serialambe.h serialmodem.h
-# Shared Android + Windows product letter for an upstream version: 0.45.07a, then b
-# through z. A new upstream version starts again at a. Keep win32 APP_VERSION in
-# lockstep. Android package code is the upstream number times 100, plus the letter
-# index (a is 1): 0.45.07a is 450701, 0.45.08a is 450801.
-android:ANDROID_VERSION_NAME = 0.45.07d
-android:ANDROID_VERSION_CODE = 450704
-android:DEFINES += APP_VERSION=\\\"0.45.07d\\\"
+# Android version name/code come from DROIDSTAR_VERSION at the top of this file.
+android:ANDROID_VERSION_NAME = $$DROIDSTAR_VERSION
+android:ANDROID_VERSION_CODE = $$DROIDSTAR_VERSION_CODE
+android:DEFINES += APP_VERSION=\\\"$${DROIDSTAR_VERSION}\\\"
+# The SDK levels are read by scripts/build-android.sh (androiddeployqt --android-platform)
+# and the CI workflow, so this is the only place to change them.
 android:ANDROID_MIN_SDK_VERSION = 31
-android:ANDROID_TARGET_SDK_VERSION = 34
+android:ANDROID_TARGET_SDK_VERSION = 36
 android:ANDROID_PACKAGE_SOURCE_DIR = $$PWD/android
 # Qt's Android TLS plugin dlopens OpenSSL 3. Hoseline (the live scanner) is HTTPS,
 # so without these libraries the scan page never leaves "Connecting…".

@@ -883,19 +883,51 @@ DmrDataCodec::DecodedSms DmrSmsAssembler::processBurst(
     AssemblyState &st = it.value();
     st.lastActivityMs = now;
 
-    auto markAndCheckDuplicateDbsn = [&st](uint8_t dbsn) -> bool {
-        if (dbsn < 64U) {
-            const uint64_t bit = (uint64_t(1) << dbsn);
-            if ((st.seenDbsnLo & bit) != 0U)
-                return true;
-            st.seenDbsnLo |= bit;
-        } else if (dbsn < 128U) {
-            const uint64_t bit = (uint64_t(1) << (dbsn - 64U));
-            if ((st.seenDbsnHi & bit) != 0U)
-                return true;
-            st.seenDbsnHi |= bit;
-        }
+    auto isSeenDbsn = [&st](uint8_t dbsn) -> bool {
+        if (dbsn < 64U)
+            return (st.seenDbsnLo & (uint64_t(1) << dbsn)) != 0U;
+        if (dbsn < 128U)
+            return (st.seenDbsnHi & (uint64_t(1) << (dbsn - 64U))) != 0U;
         return false;
+    };
+    auto markSeenDbsn = [&st](uint8_t dbsn) {
+        if (dbsn < 64U)
+            st.seenDbsnLo |= (uint64_t(1) << dbsn);
+        else if (dbsn < 128U)
+            st.seenDbsnHi |= (uint64_t(1) << (dbsn - 64U));
+    };
+    // Stores one confirmed-data block. Only a block whose CRC9 passes marks its DBSN as
+    // seen; a block that fails CRC9 (whose DBSN may itself be corrupt) is kept as a
+    // placeholder that a later good copy of the same DBSN replaces in place.
+    // Returns true when the block adds to the received-block count.
+    auto storeConfirmedBlock = [&](const uint8_t *payload, int len, bool crcOk, uint8_t dbsn) -> bool {
+        if (isSeenDbsn(dbsn))
+            return false;   // already have a verified copy
+        int placeholder = -1;
+        for (int i = 0; i < st.blockDbsn.size(); ++i) {
+            if (st.blockDbsn[i] == dbsn && !st.blockCrcOk[i]) {
+                placeholder = i;
+                break;
+            }
+        }
+        if (!crcOk) {
+            if (placeholder >= 0)
+                return false;   // duplicate corrupt copy
+            st.buffer.append(reinterpret_cast<const char *>(payload), len);
+            st.blockDbsn.append(dbsn);
+            st.blockCrcOk.append(false);
+            return true;
+        }
+        markSeenDbsn(dbsn);
+        if (placeholder >= 0 && (placeholder + 1) * len <= st.buffer.size()) {
+            std::memcpy(st.buffer.data() + placeholder * len, payload, static_cast<size_t>(len));
+            st.blockCrcOk[placeholder] = true;
+            return false;   // already counted when the placeholder arrived
+        }
+        st.buffer.append(reinterpret_cast<const char *>(payload), len);
+        st.blockDbsn.append(dbsn);
+        st.blockCrcOk.append(true);
+        return true;
     };
 
     if (dataType == DT_RATE_12_DATA) {
@@ -905,10 +937,9 @@ DmrDataCodec::DecodedSms DmrSmsAssembler::processBurst(
         if (st.dpf == DPF_CONFIRMED_DATA) {
             // Confirmed Rate 1/2 carries two overhead bytes and 10 payload bytes.
             uint8_t dbsn = 0U;
-            (void)verifyConfirmedBlockCrc9(block, 12U, dbsn);
-            if (markAndCheckDuplicateDbsn(dbsn))
+            const bool crcOk = verifyConfirmedBlockCrc9(block, 12U, dbsn);
+            if (!storeConfirmedBlock(block + 2U, 10, crcOk, dbsn))
                 return out;
-            st.buffer.append(reinterpret_cast<const char *>(block + 2U), 10);
         } else {
             st.buffer.append(reinterpret_cast<const char *>(block), 12);
         }
@@ -918,10 +949,9 @@ DmrDataCodec::DecodedSms DmrSmsAssembler::processBurst(
             return out;
         uint8_t dbsn = 0U;
         if (st.dpf == DPF_CONFIRMED_DATA) {
-            (void)DmrDataCodec::verifyDmrCrc9(block, dbsn);
-            if (markAndCheckDuplicateDbsn(dbsn))
+            const bool crcOk = DmrDataCodec::verifyDmrCrc9(block, dbsn);
+            if (!storeConfirmedBlock(block + 2U, 16, crcOk, dbsn))
                 return out;
-            st.buffer.append(reinterpret_cast<const char *>(block + 2U), 16);
         } else {
             st.buffer.append(reinterpret_cast<const char *>(block), 18);
         }
@@ -937,10 +967,9 @@ DmrDataCodec::DecodedSms DmrSmsAssembler::processBurst(
         }
         if (st.dpf == DPF_CONFIRMED_DATA) {
             uint8_t dbsn = 0U;
-            (void)verifyConfirmedBlockCrc9(block, 24U, dbsn);
-            if (markAndCheckDuplicateDbsn(dbsn))
+            const bool crcOk = verifyConfirmedBlockCrc9(block, 24U, dbsn);
+            if (!storeConfirmedBlock(block + 2U, 22, crcOk, dbsn))
                 return out;
-            st.buffer.append(reinterpret_cast<const char *>(block + 2U), 22);
         } else {
             st.buffer.append(reinterpret_cast<const char *>(block), 24);
         }

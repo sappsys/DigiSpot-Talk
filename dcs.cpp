@@ -35,11 +35,15 @@ void DCS::process_udp()
 	QByteArray buf;
 	QHostAddress sender;
 	quint16 senderPort;
-	static bool sd_sync = 0;
-	static int sd_seq = 0;
-	static char user_data[21];
+	bool &sd_sync = m_sdSync;
+	int &sd_seq = m_sdSeq;
+	char *user_data = m_sdUserData;
     buf.resize(m_udp->pendingDatagramSize());
     const qint64 size = m_udp->readDatagram(buf.data(), buf.size(), &sender, &senderPort);
+	if(!is_from_peer(sender, senderPort)){
+		return; // not our reflector: never let a third party drive state or inject audio
+	}
+	link_rx_ok();
 
     if(m_debug){
         QDebug debug = qDebug();
@@ -59,9 +63,17 @@ void DCS::process_udp()
 		}
 	}
 
+	if( (m_modeinfo.status == CONNECTING) && (size == 14) && (!memcmp(buf.data()+10, "NAK", 3)) ){
+		link_stop_retry();
+		emit update_log("DCS: link to " + m_refname + " refused (NAK)");
+		m_modeinfo.status = DISCONNECTED;
+		emit update(m_modeinfo);
+		return;
+	}
 	if( (m_modeinfo.status == CONNECTING) && (size == 14) && (!memcmp(buf.data()+10, "ACK", 3)) ){
 		qDebug() << "Connected to DCS";
 		m_modeinfo.status = CONNECTED_RW;
+		link_stop_retry();
 		m_modeinfo.sw_vocoder_loaded = load_vocoder_plugin();
 		m_rxtimer = new QTimer(this);
 		m_rxtimer->setTimerType(Qt::PreciseTimer);
@@ -124,10 +136,12 @@ void DCS::process_udp()
 				out[3] = 0x40;
 				out[4] = 0;
 				out[5] = 0;
-				memcpy(out + 6, m_modeinfo.gw2.toLocal8Bit().data(), 8);
-				memcpy(out + 14, m_modeinfo.gw.toLocal8Bit().data(), 8);
-				memcpy(out + 22, m_modeinfo.dst.toLocal8Bit().data(), 8);
-				memcpy(out + 30, m_modeinfo.src.toLocal8Bit().data(), 8);
+				// Copy the raw 8-byte fields: the QString copies are shorter when a field
+				// contains a NUL, and copying 8 bytes from them read past the buffer.
+				memcpy(out + 6, buf.data() + 7, 8);
+				memcpy(out + 14, buf.data() + 15, 8);
+				memcpy(out + 22, buf.data() + 23, 8);
+				memcpy(out + 30, buf.data() + 31, 8);
 				memcpy(out + 38, buf.data() + 52, 4);
 				CCRC::addCCITT161((uint8_t *)out + 3, 41);
 				for(int i = 0; i < 44; ++i){
@@ -222,6 +236,7 @@ void DCS::process_udp()
 			for(int i = 0; i < 9; ++i){
 				m_rxcodecq.append(buf.data()[46+i]);
 			}
+			cap_queue(m_rxcodecq, kRxCodecQueueMax);
 		}
 	}
 	emit update(m_modeinfo);
@@ -230,8 +245,9 @@ void DCS::process_udp()
 void DCS::hostname_lookup(QHostInfo i)
 {
 	if (!i.addresses().isEmpty()) {
-		QByteArray out;
-		out.resize(519);
+		// 519-byte link request; everything after byte 10 must be zero (resize() leaves the new
+		// bytes uninitialised, which sent ~508 bytes of heap contents to the reflector).
+		QByteArray out(519, '\0');
 		const QByteArray cs = m_modeinfo.callsign.toLatin1().left(8);
 		memcpy(out.data(), cs.constData(), cs.size());
 		memset(out.data() + cs.size(), ' ', 8 - cs.size());
@@ -240,9 +256,13 @@ void DCS::hostname_lookup(QHostInfo i)
 		out[10] = 11;
 
 		m_address = i.addresses().first();
+		m_sdSync = false;
+		m_sdSeq = 0;
+		::memset(m_sdUserData, 0, sizeof(m_sdUserData));
+		m_txStreamId = 0;
 		m_udp = new QUdpSocket(this);
 		connect(m_udp, SIGNAL(readyRead()), this, SLOT(process_udp()));
-		m_udp->writeDatagram(out, m_address, m_modeinfo.port);
+		link_start_connect(out);
 
         if(m_debug){
             QDebug debug = qDebug();
@@ -254,16 +274,21 @@ void DCS::hostname_lookup(QHostInfo i)
             debug << s;
         }
 	}
+	else{
+		link_dns_failed();
+	}
 }
 
 void DCS::send_ping()
 {
-	static QByteArray out;
-	out.clear();
-	// Same 8-byte callsign field as the link request (hostname_lookup), so the reflector sees one identity.
-	const QByteArray cs = m_modeinfo.callsign.toLatin1().left(8);
+	if(!m_udp || !link_ping_tick()){
+		return;
+	}
+	QByteArray out;
+	// 7-character callsign field followed by the module (8 bytes total); an 8-character
+	// callsign previously produced a negative pad count and a malformed keepalive.
+	const QByteArray cs = m_modeinfo.callsign.toLatin1().leftJustified(7, ' ', true);
 	out.append(cs);
-	out.append(7 - cs.size(), ' ');
 	out.append(m_module);
 	out.append('\x00');
 	out.append(m_refname.toUtf8());
@@ -284,6 +309,9 @@ void DCS::send_ping()
 
 void DCS::send_disconnect()
 {
+	if(!m_udp){
+		return;
+	}
 	QByteArray out;
 	const QByteArray cs = m_modeinfo.callsign.toLatin1().left(8);
 	out.append(cs);
@@ -327,8 +355,18 @@ void DCS::process_modem_data(QByteArray d)
 	QByteArray txdata;
 	char cs[9];
 	uint8_t ambe[9];
+	memset(ambe, 0, sizeof(ambe));
 
+	if(d.size() < 3 || !m_udp || !m_txtimer || !m_audio){
+		return; // short serial frame, or modem data before the reflector link is up
+	}
 	uint8_t *p_frame = (uint8_t *)(d.data());
+	if((p_frame[2] == MMDVM_DSTAR_HEADER) && (d.size() < 38)){
+		return;
+	}
+	if((p_frame[2] == MMDVM_DSTAR_DATA) && (d.size() < 12)){
+		return;
+	}
 	if(p_frame[2] == MMDVM_DSTAR_HEADER){
 		format_callsign(m_txrptr1);
 		format_callsign(m_txrptr2);
@@ -418,8 +456,11 @@ void DCS::transmit()
 void DCS::send_frame(uint8_t *ambe)
 {
 	QByteArray txdata;
-	static uint16_t txstreamid = 0;
+	uint16_t &txstreamid = m_txStreamId;
 
+	if(!m_udp){
+		return;
+	}
 	txdata.clear();
 	txdata.append(100, 0);
 

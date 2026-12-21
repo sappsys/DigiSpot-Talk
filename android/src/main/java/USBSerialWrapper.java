@@ -29,9 +29,9 @@ import android.hardware.usb.UsbDeviceConnection;
 import com.hoho.android.usbserial.driver.UsbSerialDriver;
 import com.hoho.android.usbserial.driver.UsbSerialPort;
 import com.hoho.android.usbserial.driver.UsbSerialProber;
-import com.hoho.android.usbserial.util.SerialInputOutputManagerTest;
+import com.hoho.android.usbserial.util.SerialInputOutputManager;
 
-public class USBSerialWrapper implements SerialInputOutputManagerTest.Listener {
+public class USBSerialWrapper implements SerialInputOutputManager.Listener {
     public static int counter = 0;
     public int id;
     public Context m_context;
@@ -44,12 +44,16 @@ public class USBSerialWrapper implements SerialInputOutputManagerTest.Listener {
 	public String m_devicename;
 	
     UsbSerialPort m_port;
-    SerialInputOutputManagerTest usbIoManager;
+    SerialInputOutputManager usbIoManager;
     private static final String ACTION_USB_PERMISSION = "org.dudetronics.droidstar.USB_PERMISSION";
     IntentFilter m_filter = new IntentFilter(ACTION_USB_PERMISSION);
     
     UsbManager m_manager;
     UsbSerialDriver m_driver;
+    // The receiver is registered once per application context and kept until
+    // unregister_receiver() is called, so repeated discover_devices() calls do not
+    // stack duplicate registrations.
+    private Context m_receiverContext;
   
     public BroadcastReceiver m_usbReceiver = new BroadcastReceiver() {
 		public void onReceive(Context context, Intent intent) {
@@ -143,14 +147,40 @@ public class USBSerialWrapper implements SerialInputOutputManagerTest.Listener {
 				System.out.println("USB device getVendorId() == " + availableDrivers.get(i).getDevice().getVendorId());
 			}
 		}
-		c.registerReceiver(m_usbReceiver, m_filter, Context.RECEIVER_EXPORTED);
+		register_receiver(c);
 		return devices;
 	}
 	
+	private synchronized void register_receiver(Context c)
+	{
+		if (m_receiverContext != null)
+			return;
+		Context app = c.getApplicationContext() != null ? c.getApplicationContext() : c;
+		// NOT_EXPORTED: only the system (USB attach/detach) and our own PendingIntent
+		// (USB permission result) may deliver to this receiver. Other apps cannot spoof
+		// a "permission granted" broadcast.
+		app.registerReceiver(m_usbReceiver, m_filter, Context.RECEIVER_NOT_EXPORTED);
+		m_receiverContext = app;
+	}
+
+	public synchronized void unregister_receiver()
+	{
+		if (m_receiverContext == null)
+			return;
+		try {
+			m_receiverContext.unregisterReceiver(m_usbReceiver);
+		} catch (IllegalArgumentException ignored) {
+		}
+		m_receiverContext = null;
+	}
+
     public String setup_serial(Context c)
     {
 		m_context = c;
 		int devicenum = 0;
+		if (m_manager == null)
+			m_manager = (UsbManager) c.getSystemService(Context.USB_SERVICE);
+		register_receiver(c);
 		List<UsbSerialDriver> availableDrivers = UsbSerialProber.getDefaultProber().findAllDrivers(m_manager);
 		
 		if (availableDrivers.isEmpty()) {
@@ -174,7 +204,11 @@ public class USBSerialWrapper implements SerialInputOutputManagerTest.Listener {
 		}
 
 		m_driver = availableDrivers.get(devicenum);
-		PendingIntent mPendingIntent = PendingIntent.getBroadcast(c, 0, new Intent(ACTION_USB_PERMISSION), PendingIntent.FLAG_MUTABLE | PendingIntent.FLAG_ALLOW_UNSAFE_IMPLICIT_INTENT);
+		// Explicit (package-scoped) intent: the system fills in EXTRA_PERMISSION_GRANTED,
+		// so the PendingIntent must stay mutable, but it can no longer be redirected to
+		// another app.
+		Intent permissionIntent = new Intent(ACTION_USB_PERMISSION).setPackage(c.getPackageName());
+		PendingIntent mPendingIntent = PendingIntent.getBroadcast(c, 0, permissionIntent, PendingIntent.FLAG_MUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
 		m_manager.requestPermission(m_driver.getDevice(), mPendingIntent);
 		System.out.println("setup_serial() finished");
 		return "Yipee!";
@@ -182,7 +216,19 @@ public class USBSerialWrapper implements SerialInputOutputManagerTest.Listener {
 	
 	public int open_device()
 	{
-		UsbDeviceConnection connection = m_manager.openDevice(m_driver.getDevice());
+		if (m_manager == null || m_driver == null)
+			return 0;
+		if (!m_manager.hasPermission(m_driver.getDevice())) {
+			System.out.println("open_device(): no USB permission for device");
+			return 0;
+		}
+		UsbDeviceConnection connection;
+		try {
+			connection = m_manager.openDevice(m_driver.getDevice());
+		} catch (SecurityException e) {
+			System.out.println("open_device(): SecurityException: " + e.getMessage());
+			return 0;
+		}
 		
 		if (connection == null) {
 			return 0;
@@ -201,7 +247,7 @@ public class USBSerialWrapper implements SerialInputOutputManagerTest.Listener {
 		
 		System.out.println("Created UsbManager");
 		
-		usbIoManager = new SerialInputOutputManagerTest(m_port, this);
+		usbIoManager = new SerialInputOutputManager(m_port, this);
 		usbIoManager.start();
 		return 1;
 	}
@@ -237,9 +283,11 @@ public class USBSerialWrapper implements SerialInputOutputManagerTest.Listener {
             usbIoManager.stop();
         }
         usbIoManager = null;
-        try {
-            m_port.close();
-        } catch (IOException ignored) {}
+        if (m_port != null) {
+            try {
+                m_port.close();
+            } catch (IOException ignored) {}
+        }
         m_port = null;
 	}
 	

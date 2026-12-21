@@ -1,14 +1,10 @@
-#!/bin/sh
+#!/usr/bin/env bash
 # Copy the freshly built Windows EXE into dist/DroidStar-<ver>-windows-x64/
-# (the package of record), then rebuild the .zip from that directory.
-set -eu
+# (the package of record), then rebuild the .zip from that directory and write
+# a sha256sum-compatible .sha256 file next to it.
+set -euo pipefail
 root=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
-# DroidStar.pro uses win32:DEFINES += APP_VERSION=\\\"0.45.07c\\\"
-ver=$(sed -n 's/^win32:DEFINES += APP_VERSION=\\"\\?"*\([0-9a-zA-Z.]*\)\\"\\?"*/\1/p' "$root/DroidStar.pro" | head -1)
-if [ -z "$ver" ]; then
-    ver=$(grep -m1 '^win32:DEFINES += APP_VERSION=' "$root/DroidStar.pro" | sed 's/.*APP_VERSION=//; s/\\//g; s/"//g; s/ //g')
-fi
-: "${ver:?win32 APP_VERSION not found in DroidStar.pro}"
+ver=$("$root/scripts/version.sh")
 
 exe=$root/build/windows/release/DroidStar.exe
 dist=$root/dist/DroidStar-$ver-windows-x64
@@ -23,10 +19,35 @@ if [ ! -d "$dist" ]; then
     exit 1
 fi
 
+# Only the EXE is refreshed here, so the folder's Qt DLLs must come from the same
+# Qt kit the EXE was built with (e.g. a Qt 6.11 EXE cannot run on Qt 6.6 DLLs).
+qmake_line=$(grep -m1 -E '^QMAKE[[:space:]]*=' "$root/build/windows/Makefile.Release" 2>/dev/null | tr -d '\r' || true)
+qt_bin_win=${qmake_line#*= }
+qt_bin_win=${qt_bin_win%\\qmake.exe}
+qt_bin=$(printf '%s' "$qt_bin_win" | sed -e 's#^[Zz]:##' -e 's#\\#/#g')
+if [ -n "$qt_bin" ] && [ -f "$qt_bin/Qt6Core.dll" ] && [ -f "$dist/Qt6Core.dll" ]; then
+    if ! cmp -s "$qt_bin/Qt6Core.dll" "$dist/Qt6Core.dll"; then
+        echo "$dist holds Qt DLLs from a different kit than $qt_bin." >&2
+        echo "Re-run the full package (scripts/build-windows.ps1 / windeployqt) instead of staging." >&2
+        exit 1
+    fi
+else
+    echo "Warning: could not confirm the Qt kit of $dist; make sure its DLLs match the EXE." >&2
+fi
+
 cp -f "$exe" "$dist/DroidStar.exe"
-rm -f "$zip"
+cp -f "$root/LICENSE" "$dist/LICENSE.txt"
+cp -f "$root/THIRD_PARTY_NOTICES.md" "$dist/THIRD_PARTY_NOTICES.md"
+rm -f "$zip" "$zip.sha256"
 ( cd "$root/dist" && zip -qr "DroidStar-$ver-windows-x64.zip" "DroidStar-$ver-windows-x64" )
+( cd "$root/dist" && sha256sum "DroidStar-$ver-windows-x64.zip" > "DroidStar-$ver-windows-x64.zip.sha256" )
+
+setup=$root/dist/DroidStar-$ver-windows-x64-setup.exe
+if [ -f "$setup" ]; then
+    ( cd "$root/dist" && sha256sum "$(basename "$setup")" > "$(basename "$setup").sha256" )
+fi
 
 echo "Staged: $dist/DroidStar.exe"
 echo "Zip:    $zip"
 sha256sum "$dist/DroidStar.exe"
+cat "$zip.sha256"

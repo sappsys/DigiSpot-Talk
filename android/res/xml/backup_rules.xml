@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Legacy (android:fullBackupContent) rules. minSdk is 31, where
+     dataExtractionRules takes over, but adb backup on some builds still reads this.
+     Keep in step with data_extraction_rules.xml. -->
+<full-backup-content>
+    <exclude domain="file" path="settings/"/>
+    <exclude domain="file" path="replay/"/>
+    <exclude domain="file" path="models/"/>
+    <exclude domain="file" path="updates/"/>
+</full-backup-content>

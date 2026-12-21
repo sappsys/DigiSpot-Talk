@@ -17,6 +17,7 @@
 
 #include "droidstar.h"
 
+#include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -27,7 +28,6 @@
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QRegularExpression>
-#include <QSslError>
 #include <QTimer>
 
 #ifdef Q_OS_ANDROID
@@ -74,6 +74,17 @@ bool isNewerVersion(const AppVersion &candidate, const AppVersion &current)
     if (candidate.patch != current.patch)
         return candidate.patch > current.patch;
     return candidate.letter > current.letter;
+}
+
+// "sha256:<64 hex>" (GitHub asset digest) or a .sha256 file body ("<hex>  name").
+QString parseSha256(const QString &text)
+{
+    static const QRegularExpression re(QStringLiteral("(?:^|[^0-9A-Fa-f])([0-9A-Fa-f]{64})(?:[^0-9A-Fa-f]|$)"));
+    QString t = text.trimmed();
+    if (t.startsWith(QLatin1String("sha256:"), Qt::CaseInsensitive))
+        t = t.mid(7);
+    const QRegularExpressionMatch m = re.match(t);
+    return m.hasMatch() ? m.captured(1).toLower() : QString();
 }
 
 #ifdef Q_OS_ANDROID
@@ -189,6 +200,8 @@ void DroidStar::settle_app_update_reply(QNetworkReply *reply)
     QString version;
     QString url;
     qint64 size = 0;
+    QString sha;
+    QString shaFileUrl;
     bool sawRelease = false;
     bool sawApk = false;
     for (const QJsonValue &relVal : releases) {
@@ -200,6 +213,8 @@ void DroidStar::settle_app_update_reply(QNetworkReply *reply)
             continue;
         sawRelease = true;
         QString assetUrl;
+        QString assetName;
+        QString assetSha;
         qint64 assetSize = 0;
         const QJsonArray assets = rel.value(QStringLiteral("assets")).toArray();
         for (const QJsonValue &value : assets) {
@@ -215,11 +230,26 @@ void DroidStar::settle_app_update_reply(QNetworkReply *reply)
             if (!download.startsWith(QLatin1String("https://github.com/sappsys/DroidStar-Android/")))
                 continue;
             assetUrl = download;
+            assetName = name;
             assetSize = asset.value(QStringLiteral("size")).toVariant().toLongLong();
+            assetSha = parseSha256(asset.value(QStringLiteral("digest")).toString());
             break;
         }
         if (assetUrl.isEmpty())
             continue;
+        // Older releases have no digest field: look for "<asset>.sha256" next to the APK.
+        QString shaUrl;
+        if (assetSha.isEmpty()) {
+            for (const QJsonValue &value : assets) {
+                const QJsonObject asset = value.toObject();
+                const QString download = asset.value(QStringLiteral("browser_download_url")).toString();
+                if (asset.value(QStringLiteral("name")).toString().compare(assetName + QStringLiteral(".sha256"), Qt::CaseInsensitive) == 0
+                    && download.startsWith(QLatin1String("https://github.com/sappsys/DroidStar-Android/"))) {
+                    shaUrl = download;
+                    break;
+                }
+            }
+        }
         sawApk = true;
         if (published.ok && !isNewerVersion(candidate, published))
             continue;
@@ -230,10 +260,14 @@ void DroidStar::settle_app_update_reply(QNetworkReply *reply)
         version = tag;
         url = assetUrl;
         size = assetSize;
+        sha = assetSha;
+        shaFileUrl = shaUrl;
     }
 
     m_appUpdateUrl = url;
     m_appUpdateSize = size;
+    m_appUpdateSha256 = sha;
+    m_appUpdateShaUrl = shaFileUrl;
     m_appUpdateVersion = version;
     m_appUpdatePath.clear();
     if (sawRelease && !sawApk) {
@@ -273,9 +307,6 @@ void DroidStar::check_app_update()
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
     QNetworkReply *reply = m_appUpdateNam->get(request);
     m_appUpdateReply = reply;
-    connect(reply, &QNetworkReply::sslErrors, reply, [reply](const QList<QSslError> &) {
-        reply->ignoreSslErrors();
-    });
     connect(reply, &QNetworkReply::finished, this, [this, reply]() {
         settle_app_update_reply(reply);
     });
@@ -293,6 +324,19 @@ void DroidStar::check_app_update()
 #endif
 }
 
+bool DroidStar::app_update_file_matches(const QString &path) const
+{
+    if (m_appUpdateSha256.isEmpty())
+        return false;
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly))
+        return false;
+    QCryptographicHash hash(QCryptographicHash::Sha256);
+    if (!hash.addData(&file))
+        return false;
+    return QString::fromLatin1(hash.result().toHex()) == m_appUpdateSha256;
+}
+
 void DroidStar::install_app_update()
 {
 #ifndef Q_OS_ANDROID
@@ -300,6 +344,43 @@ void DroidStar::install_app_update()
 #else
     if (!m_appUpdateNewer || m_appUpdateUrl.isEmpty() || m_appUpdateReply)
         return;
+
+    if (m_appUpdateSha256.isEmpty() && !m_appUpdateShaUrl.isEmpty()) {
+        // Fetch "<asset>.sha256" first; the APK is never installed without a checksum.
+        if (!m_appUpdateNam)
+            m_appUpdateNam = new QNetworkAccessManager(this);
+        QNetworkRequest request{QUrl(m_appUpdateShaUrl)};
+        request.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("DroidStar/2026"));
+        request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
+        request.setTransferTimeout(15000);
+        publish_app_update(QStringLiteral("downloading"), m_appUpdateVersion, true, 0, QString());
+        QNetworkReply *reply = m_appUpdateNam->get(request);
+        m_appUpdateReply = reply;
+        connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+            reply->deleteLater();
+            if (m_appUpdateReply == reply)
+                m_appUpdateReply = nullptr;
+            const QString sha = reply->error() == QNetworkReply::NoError
+                                    ? parseSha256(QString::fromLatin1(reply->read(4096)))
+                                    : QString();
+            if (sha.isEmpty()) {
+                // Keep m_appUpdateShaUrl so the next Install tap retries the checksum
+                // (a timeout on a flaky connection must not block the update).
+                publish_app_update(QStringLiteral("failed"), m_appUpdateVersion, true, -1,
+                                   QStringLiteral("Could not get the update's checksum, so it was not installed. Try again."));
+                return;
+            }
+            m_appUpdateSha256 = sha;
+            m_appUpdateShaUrl.clear();
+            install_app_update();
+        });
+        return;
+    }
+    if (m_appUpdateSha256.isEmpty()) {
+        publish_app_update(QStringLiteral("failed"), m_appUpdateVersion, true, -1,
+                           QStringLiteral("This release has no checksum, so it cannot be verified. Download it from the GitHub releases page instead."));
+        return;
+    }
 
     const QString root = androidFilesDir();
     if (root.isEmpty()) {
@@ -313,14 +394,20 @@ void DroidStar::install_app_update()
     safe.remove(QRegularExpression(QStringLiteral("[^0-9A-Za-z.]")));
     m_appUpdatePath = dir + QStringLiteral("/DroidStar-") + safe + QStringLiteral("-arm64.apk");
 
+    // A copy from an earlier attempt is only reused when its SHA-256 matches the release.
     const QFileInfo existing(m_appUpdatePath);
-    if (existing.isFile() && existing.size() > 0
-        && (m_appUpdateSize <= 0 || existing.size() == m_appUpdateSize)) {
+    if (existing.isFile() && existing.size() > 0 && app_update_file_matches(m_appUpdatePath)) {
         launch_app_update_installer(m_appUpdatePath);
         return;
     }
     QFile::remove(m_appUpdatePath);
+    start_app_update_download();
+#endif
+}
 
+void DroidStar::start_app_update_download()
+{
+#ifdef Q_OS_ANDROID
     m_appUpdateFile = new QFile(m_appUpdatePath);
     if (!m_appUpdateFile->open(QIODevice::WriteOnly)) {
         delete m_appUpdateFile;
@@ -336,13 +423,24 @@ void DroidStar::install_app_update()
     request.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("DroidStar/2026"));
     request.setRawHeader("Accept", "application/octet-stream");
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
+    // Aborts when no data arrives for 30 s, so a stalled transfer cannot leave the phase
+    // stuck at "downloading" (which blocks further checks until restart).
+    request.setTransferTimeout(30000);
     m_appUpdatePercent = -1;
     publish_app_update(QStringLiteral("downloading"), m_appUpdateVersion, true, 0, QString());
     m_appUpdateReply = m_appUpdateNam->get(request);
 
     connect(m_appUpdateReply, &QNetworkReply::readyRead, this, [this]() {
-        if (m_appUpdateReply && m_appUpdateFile)
-            m_appUpdateFile->write(m_appUpdateReply->readAll());
+        if (!m_appUpdateReply || !m_appUpdateFile)
+            return;
+        const QByteArray chunk = m_appUpdateReply->readAll();
+        if (m_appUpdateFile->write(chunk) != chunk.size()) {
+            qWarning() << "Update download: write failed:" << m_appUpdateFile->errorString();
+            m_appUpdateReply->abort();
+        }
+    });
+    connect(m_appUpdateReply, &QNetworkReply::errorOccurred, this, [](QNetworkReply::NetworkError code) {
+        qWarning() << "Update download error:" << code;
     });
     connect(m_appUpdateReply, &QNetworkReply::downloadProgress, this, [this](qint64 received, qint64 total) {
         const int percent = total > 0 ? int((received * 100) / total) : -1;
@@ -355,19 +453,25 @@ void DroidStar::install_app_update()
         QNetworkReply *reply = m_appUpdateReply;
         m_appUpdateReply = nullptr;
         const QString path = m_appUpdatePath;
+        bool writeOk = true;
         if (m_appUpdateFile) {
-            if (reply)
-                m_appUpdateFile->write(reply->readAll());
+            if (reply) {
+                const QByteArray rest = reply->readAll();
+                writeOk = m_appUpdateFile->write(rest) == rest.size();
+            }
+            writeOk = m_appUpdateFile->flush() && writeOk;
             m_appUpdateFile->close();
             delete m_appUpdateFile;
             m_appUpdateFile = nullptr;
         }
         if (reply)
             reply->deleteLater();
-        if (!reply || reply->error() != QNetworkReply::NoError) {
+        if (!reply || reply->error() != QNetworkReply::NoError || !writeOk) {
             QFile::remove(path);
             publish_app_update(QStringLiteral("failed"), m_appUpdateVersion, true, -1,
-                                  QStringLiteral("The download did not finish."));
+                                  reply && reply->error() == QNetworkReply::OperationCanceledError
+                                      ? QStringLiteral("The download stalled. Try again.")
+                                      : QStringLiteral("The download did not finish."));
             return;
         }
         const qint64 size = QFileInfo(path).size();
@@ -375,6 +479,12 @@ void DroidStar::install_app_update()
             QFile::remove(path);
             publish_app_update(QStringLiteral("failed"), m_appUpdateVersion, true, -1,
                                   QStringLiteral("The download was incomplete."));
+            return;
+        }
+        if (!app_update_file_matches(path)) {
+            QFile::remove(path);
+            publish_app_update(QStringLiteral("failed"), m_appUpdateVersion, true, -1,
+                                  QStringLiteral("The download did not match the release checksum, so it was not installed."));
             return;
         }
         launch_app_update_installer(path);

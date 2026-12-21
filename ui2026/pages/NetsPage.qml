@@ -821,6 +821,43 @@ Page {
             }
         }
 
+        // Exact-alarm permission banner (Android 12+; denied by default on Android 14+).
+        // Without it, reminders can arrive late because Android batches inexact alarms.
+        Rectangle {
+            Layout.fillWidth: true
+            visible: !!(page.netReminderManagerRef && page.netReminderManagerRef.notificationsAuthorized &&
+                        !page.netReminderManagerRef.exactAlarmsAllowed &&
+                        page.netReminderManagerRef.nets && page.netReminderManagerRef.nets.length > 0)
+            radius: 12
+            color: t.tint(t.warning, 0.12)
+            border.color: t.tint(t.warning, 0.5)
+            border.width: 1
+            implicitHeight: exactRow.implicitHeight + 18
+
+            RowLayout {
+                id: exactRow
+                anchors.fill: parent
+                anchors.leftMargin: 12
+                anchors.rightMargin: 8
+                spacing: 8
+                Label { text: "\uf017"; font.family: "FontAwesome"; color: t.warning; font.pixelSize: 14 }
+                Label {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    text: qsTr("Allow \"Alarms & reminders\" so net alerts arrive on time.")
+                    font.pixelSize: t.fsSmall
+                    color: t.text
+                    wrapMode: Text.WordWrap
+                }
+                Button {
+                    text: qsTr("Allow")
+                    flat: true
+                    Accessible.name: qsTr("Open Alarms and reminders settings")
+                    onClicked: if (page.netReminderManagerRef) page.netReminderManagerRef.openExactAlarmSettings()
+                }
+            }
+        }
+
         // Top action bar
         RowLayout {
             Layout.fillWidth: true

@@ -11,6 +11,7 @@
 #include <QMetaObject>
 #include <QSaveFile>
 #include <QMutexLocker>
+#include <QDateTime>
 
 LogHandler::LogHandler(QObject *parent) : QObject(parent)
 {
@@ -71,6 +72,10 @@ bool LogHandler::saveLog(const QString &fileName, const QJsonArray &logData)
         // Hold the lock only for the cache: the disk write below can take hundreds of ms on an
         // old iPad and loadLog() on the GUI thread must not wait behind it.
         QMutexLocker locker(&m_mutex);
+        if (m_unreadable.contains(fileName)) {
+            qWarning() << "Not saving" << fileName << "- the existing file could not be read and is kept as is";
+            return false;
+        }
         m_cache.insert(fileName, logData);
         filePath = getFilePath(fileName);
     }
@@ -111,7 +116,8 @@ QJsonArray LogHandler::loadLog(const QString &fileName)
         return logData;
     }
     if (!file.open(QIODevice::ReadOnly)) {
-        qDebug() << "Failed to open file for reading:" << file.errorString();
+        qWarning() << "Failed to open log for reading:" << file.errorString();
+        m_unreadable.insert(fileName);
         return logData;
     }
 
@@ -126,7 +132,18 @@ QJsonArray LogHandler::loadLog(const QString &fileName)
     if (!doc.isNull() && doc.isArray()) {
         logData = doc.array();
     } else {
-        qDebug() << "Failed to parse JSON log.";
+        // Keep the unreadable file instead of letting the next save replace it with an empty
+        // log: move it aside so the user (or a later fix) can still recover the entries.
+        const QString aside = filePath + QStringLiteral(".corrupt-")
+                              + QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss"));
+        if (QFile::rename(filePath, aside)) {
+            qWarning() << "QSO log could not be parsed; kept it as" << aside;
+        } else {
+            // Could not move it: do not cache, so nothing overwrites the original this session.
+            qWarning() << "QSO log could not be parsed and could not be moved aside:" << filePath;
+            m_unreadable.insert(fileName);
+            return logData;
+        }
     }
 
     m_cache.insert(fileName, logData);
@@ -138,6 +155,7 @@ bool LogHandler::clearLog(const QString &fileName)
     {
         QMutexLocker locker(&m_mutex);
         m_cache.insert(fileName, QJsonArray());
+        m_unreadable.remove(fileName);   // an explicit clear is the user's choice
         QString filePath = getFilePath(fileName);
         QSaveFile file(filePath);
         if (!file.open(QIODevice::WriteOnly)) {

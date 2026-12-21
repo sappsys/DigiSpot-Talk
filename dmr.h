@@ -136,6 +136,10 @@ private:
     bool m_odtpRxIsPrivate;
     QString m_odtpRxSrcCall;
     uint16_t m_odtpRxFrameCnt;
+    // Homebrew login watchdog: restarts from RPTL when RPTK/RPTC replies are lost.
+    int m_hbLoginRestarts;
+    // Count of datagrams dropped because they did not come from the resolved master.
+    uint32_t m_foreignDatagrams;
 
     void byteToBitsBE(uint8_t byte, bool* bits);
     void bitsToByteBE(const bool* bits, uint8_t& byte);

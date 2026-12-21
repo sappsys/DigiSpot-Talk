@@ -44,6 +44,8 @@ public:
     ~Mode();
     void reconnect();
     static Mode* create_mode(QString);
+    // Mode-thread only: switch the live audio device without reconnecting.
+    void set_audio_device(const QString &device, bool output);
     void init(QString callsign, uint32_t dmrid, uint16_t nxdnid, char module, QString refname, QString host, int port, bool ipv6, QString vocoder, QString modem, QString audioin, QString audioout, bool mdirect);
     void set_modem_flags(bool rxInvert, bool txInvert, bool pttInvert, bool useCOSAsLockout, bool duplex)
     {
@@ -167,7 +169,48 @@ public slots:
     void dst_changed(QString dst){ m_refname = dst; }
     void host_lookup();
     void debug_changed(bool debug){ m_debug = debug; }
+    void link_connect_retry();
 protected:
+    // --- Link supervision shared by the reflector modes (M17/YSF/REF/XRF/DCS/P25/NXDN) ---
+    // True only for datagrams from the reflector we resolved and connected to. Sockets are
+    // unconnected, so without this any host on the Internet could inject control/voice frames.
+    bool is_from_peer(const QHostAddress &sender, quint16 senderPort) const
+    {
+        if (m_address.isNull()) {
+            return false;
+        }
+        if ((m_modeinfo.port > 0) && (senderPort != static_cast<quint16>(m_modeinfo.port))) {
+            return false;
+        }
+        return sender.isEqual(m_address, QHostAddress::TolerantConversion);
+    }
+    // Send the connect/link request and keep resending it every 5 s while still CONNECTING.
+    // Gives up (TIMEOUT) after kLinkMaxConnectRetries resends. Call again with a new packet
+    // to move to a later login stage; the retry budget restarts.
+    void link_start_connect(const QByteArray &packet);
+    // Any valid datagram from the peer proves the link is alive.
+    void link_rx_ok() { m_link_missed = 0; }
+    // Call at the top of each keepalive send. Returns false (and tears the link down) when
+    // nothing has been heard from the reflector for ~60 s.
+    bool link_ping_tick();
+    void link_lost(const QString &why);
+    void link_dns_failed();
+    void link_stop_retry();
+    static const int kLinkRetryIntervalMs = 5000;
+    static const int kLinkMaxConnectRetries = 6;
+    static const int kLinkSilenceLimitMs = 60000;
+    QTimer *m_link_retry_timer = nullptr;
+    QByteArray m_link_connect_packet;
+    int m_link_retries = 0;
+    int m_link_missed = 0;
+    // Drop the oldest queued RX codec bytes so network bursts cannot grow latency/memory
+    // without bound. maxBytes should hold ~500 ms of codec frames.
+    static void cap_queue(QQueue<uint8_t> &q, int maxBytes)
+    {
+        while (q.size() > maxBytes) {
+            q.dequeue();
+        }
+    }
     QString m_mode;
     QUdpSocket *m_udp = nullptr;
     QHostAddress m_address;

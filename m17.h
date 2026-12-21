@@ -20,6 +20,7 @@
 
 #include <string>
 #include "mode.h"
+#include "M17Defines.h"
 #ifdef USE_EXTERNAL_CODEC2
 #include <codec2/codec2.h>
 #else
@@ -66,6 +67,22 @@ private slots:
 	void encodeCRC16(uint8_t* in, uint32_t nBytes);
 	uint16_t createCRC16(const uint8_t* in, uint32_t nBytes);
 private:
+	void send_rf_netframe(uint16_t streamid, const uint8_t *lsf, uint16_t fn, const uint8_t *payload);
+	void encode_own_callsign(uint8_t *cs);
+	void reset_stream_state();
+	// ~500 ms of Codec2 at 3200 bps (16 bytes per 40 ms network frame).
+	static const int kRxCodecQueueMax = 16 * 13;
+	// Per-connection state (previously function-local statics that leaked across connections).
+	uint16_t m_rfTxStreamId = 0;                       // RF->net stream id (process_modem_data)
+	uint8_t m_rfLsf[M17_LSF_LENGTH_BYTES] {};
+	uint8_t m_rfLsfChunks[M17_LSF_LENGTH_BYTES] {};
+	bool m_rfValidLsf = false;
+	uint16_t m_rfLastFn = 0;
+	uint8_t m_mdLsf[M17_LSF_LENGTH_BYTES] {};         // net->modem LSF (send_modem_data)
+	uint8_t m_mdLsfCnt = 0;
+	uint16_t m_netTxStreamId = 0;                      // local TX (transmit)
+	uint16_t m_netTxCnt = 0;
+	uint8_t m_modemTxDivider = 0;                      // process_rx_data modem pacing
 	int m_txrate;
 	uint8_t m_txcan;
 	// last good Codec2 frame, re-decoded for concealment when a network frame is late

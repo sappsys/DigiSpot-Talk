@@ -56,6 +56,8 @@ private slots:
 	void send_radio_key(bool);
 	void connected();
 private:
+	void refuse_plaintext_auth();
+	void trim_rx_audio_queue();
 	void complete_connection() { connected(); }
 	QString m_callsign;
 	QString m_username;
@@ -82,6 +84,7 @@ private:
 	uint8_t m_iseq;
 	uint8_t m_oseq;
 	QQueue<int16_t> m_audioq;
+	uint32_t m_foreignDatagrams = 0;
 	bool m_rxAudioPrimed = false; // 60 ms prefill before playout, re-armed after an underrun
 	int m_rxEmptyTicks = 0;   // consecutive empty 20 ms ticks before the cushion is rebuilt
 	uint32_t m_rxjitter;

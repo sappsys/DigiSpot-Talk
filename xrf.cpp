@@ -36,12 +36,16 @@ void XRF::process_udp()
 	QByteArray buf;
 	QHostAddress sender;
 	quint16 senderPort;
-	static bool sd_sync = 0;
-	static int sd_seq = 0;
-	static char user_data[21];
+	bool &sd_sync = m_sdSync;
+	int &sd_seq = m_sdSeq;
+	char *user_data = m_sdUserData;
 
 	buf.resize(m_udp->pendingDatagramSize());
 	m_udp->readDatagram(buf.data(), buf.size(), &sender, &senderPort);
+	if(!is_from_peer(sender, senderPort)){
+		return; // not our reflector: never let a third party drive state or inject audio
+	}
+	link_rx_ok();
 
     if(m_debug){
         QDebug debug = qDebug();
@@ -60,8 +64,16 @@ void XRF::process_udp()
 		}
 	}
 
+	if( (m_modeinfo.status == CONNECTING) && (buf.size() == 14) && (!memcmp(buf.data()+10, "NAK", 3)) ){
+		link_stop_retry();
+		emit update_log("XRF: link to " + m_refname + " refused (NAK)");
+		m_modeinfo.status = DISCONNECTED;
+		emit update(m_modeinfo);
+		return;
+	}
 	if( (m_modeinfo.status == CONNECTING) && (buf.size() == 14) && (!memcmp(buf.data()+10, "ACK", 3)) ){
 		m_modeinfo.status = CONNECTED_RW;
+		link_stop_retry();
 		m_modeinfo.sw_vocoder_loaded = load_vocoder_plugin();
 		m_rxtimer = new QTimer(this);
 		m_rxtimer->setTimerType(Qt::PreciseTimer);
@@ -126,10 +138,12 @@ void XRF::process_udp()
 				out[3] = 0x40;
 				out[4] = 0;
 				out[5] = 0;
-				memcpy(out + 6, m_modeinfo.gw2.toLocal8Bit().data(), 8);
-				memcpy(out + 14, m_modeinfo.gw.toLocal8Bit().data(), 8);
-				memcpy(out + 22, m_modeinfo.dst.toLocal8Bit().data(), 8);
-				memcpy(out + 30, m_modeinfo.src.toLocal8Bit().data(), 8);
+				// Copy the raw 8-byte fields: the QString copies are shorter when a field
+				// contains a NUL, and copying 8 bytes from them read past the buffer.
+				memcpy(out + 6, buf.data() + 18, 8);
+				memcpy(out + 14, buf.data() + 26, 8);
+				memcpy(out + 22, buf.data() + 34, 8);
+				memcpy(out + 30, buf.data() + 42, 8);
 				memcpy(out + 38, buf.data() + 50, 4);
 				CCRC::addCCITT161((uint8_t *)out + 3, 41);
 				for(int i = 0; i < 44; ++i){
@@ -256,6 +270,7 @@ void XRF::process_udp()
 			for(int i = 0; i < 9; ++i){
 				m_rxcodecq.append(buf.data()[15+i]);
 			}
+			cap_queue(m_rxcodecq, kRxCodecQueueMax);
 		}
 	}
 	emit update(m_modeinfo);
@@ -265,15 +280,15 @@ void XRF::hostname_lookup(QHostInfo i)
 {
 	if (!i.addresses().isEmpty()) {
 		QByteArray out;
-		out.append(m_modeinfo.callsign.toUtf8());
-		out.append(8 - m_modeinfo.callsign.size(), ' ');
+		out.append(padded_callsign());
 		out.append(m_module);
 		out.append(m_module);
 		out.append(11);
 		m_address = i.addresses().first();
+		reset_stream_state();
 		m_udp = new QUdpSocket(this);
 		connect(m_udp, SIGNAL(readyRead()), this, SLOT(process_udp()));
-		m_udp->writeDatagram(out, m_address, m_modeinfo.port);
+		link_start_connect(out);
 
         if(m_debug){
             QDebug debug = qDebug();
@@ -285,13 +300,33 @@ void XRF::hostname_lookup(QHostInfo i)
             debug << s;
         }
 	}
+	else{
+		link_dns_failed();
+	}
+}
+
+QByteArray XRF::padded_callsign() const
+{
+	// DExtra callsign field is exactly 8 bytes; truncate instead of a negative pad count.
+	return m_modeinfo.callsign.toLatin1().leftJustified(8, ' ', true);
+}
+
+void XRF::reset_stream_state()
+{
+	m_sdSync = false;
+	m_sdSeq = 0;
+	::memset(m_sdUserData, 0, sizeof(m_sdUserData));
+	m_txStreamId = 0;
+	m_txSendHeader = true;
 }
 
 void XRF::send_ping()
 {
+	if(!m_udp || !link_ping_tick()){
+		return;
+	}
 	QByteArray out;
-	out.append(m_modeinfo.callsign.toUtf8());
-	out.append(8 - m_modeinfo.callsign.size(), ' ');
+	out.append(padded_callsign());
 	out.append('\x00');
 	m_udp->writeDatagram(out, m_address, m_modeinfo.port);
 
@@ -308,9 +343,11 @@ void XRF::send_ping()
 
 void XRF::send_disconnect()
 {
+	if(!m_udp){
+		return;
+	}
 	QByteArray out;
-	out.append(m_modeinfo.callsign.toUtf8());
-	out.append(8 - m_modeinfo.callsign.size(), ' ');
+	out.append(padded_callsign());
 	out.append(m_module);
 	out.append(' ');
 	out.append('\x00');
@@ -349,8 +386,18 @@ void XRF::process_modem_data(QByteArray d)
 {
 	char cs[9];
 	uint8_t ambe[9];
+	memset(ambe, 0, sizeof(ambe));
 
+	if(d.size() < 3 || !m_udp || !m_txtimer || !m_audio){
+		return; // short serial frame, or modem data before the reflector link is up
+	}
 	uint8_t *p_frame = (uint8_t *)(d.data());
+	if((p_frame[2] == MMDVM_DSTAR_HEADER) && (d.size() < 38)){
+		return;
+	}
+	if((p_frame[2] == MMDVM_DSTAR_DATA) && (d.size() < 12)){
+		return;
+	}
 	if(p_frame[2] == MMDVM_DSTAR_HEADER){
 		format_callsign(m_txrptr1);
 		format_callsign(m_txrptr2);
@@ -442,8 +489,12 @@ void XRF::transmit()
 void XRF::send_frame(uint8_t *ambe)
 {
 	QByteArray txdata;
-	static uint16_t txstreamid = 0;
-	static bool sendheader = 1;
+	uint16_t &txstreamid = m_txStreamId;
+	bool &sendheader = m_txSendHeader;
+
+	if(!m_udp){
+		return;
+	}
 
 	if(txstreamid == 0){
 		txstreamid = static_cast<uint16_t>((::rand() & 0xFFFF));

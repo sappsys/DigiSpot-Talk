@@ -104,7 +104,6 @@ private:
     void initFilters();
     void upsample8kTo16k(const float *in8k, size_t count8k, float *out16k);
     void downsample16kTo8k(const float *in16k, size_t count16k, float *out8k);
-    bool runTxNeuralDenoiser16k(float *samples16k, size_t count16k);
     float measureTxNeuralSpeechConfidence16k(const float *samples16k, size_t count16k, float rawRms);
 
     Role m_role;
@@ -163,12 +162,7 @@ private:
     int m_txHangCounter { 0 };
     uint32_t m_txNoiseSeed { 0x9E3779B9u }; // comfort-floor LCG state
 
-    // TX GTCRN neural ring buffer (100% wet when active so there is zero dry/wet comb filtering)
-    static constexpr size_t kGtcrnRingCap = 2048;
-    static constexpr size_t kGtcrnRingMask = kGtcrnRingCap - 1;
-    std::array<float, kGtcrnRingCap> m_gtcrnRing{};
-    size_t m_gtcrnWritePos { 0 };
-    size_t m_gtcrnReadPos { 0 };
+    // TX GTCRN sidechain state (owned by the neural worker; reset via m_neuralResetPending)
     bool m_gtcrnPrimed { false };
     int m_gtcrnSlowFrames { 0 };
     std::atomic<bool> m_gtcrnThrottled { false };
@@ -184,9 +178,15 @@ private:
     std::atomic<bool> m_neuralWorkerBusy { false };
     std::atomic<bool> m_neuralShutdown { false };
     QMutex m_neuralJobMutex;
-    std::vector<float> m_neuralPendingFrame;
-    float m_neuralPendingRms { 0.0f };
-    bool m_neuralPendingValid { false };
+    struct NeuralFrame {
+        std::vector<float> samples;
+        float rms { 0.0f };
+    };
+    static constexpr size_t kNeuralMaxPendingFrames = 3;
+    std::vector<NeuralFrame> m_neuralPending;       // guarded by m_neuralJobMutex
+    std::atomic<uint32_t> m_neuralGeneration { 0 };  // bumped by reset(); stale results are dropped
+    std::atomic<bool> m_neuralResetPending { false };
+    void applyPendingNeuralReset();
 };
 
 #endif // AUDIOENHANCER_H

@@ -105,16 +105,34 @@ Page {
         }
     }
 
-    readonly property var _smsThreads: (app && app.smsManagerRef) ? (app.smsManagerRef.threads || []) : []
-    function unreadFrom(dmrId) {
-        if (!(dmrId > 0)) return 0
-        var key = "p:" + dmrId
-        for (var i = 0; i < page._smsThreads.length; i++) {
-            var th = page._smsThreads[i]
-            if (th && th.threadKey === key) return parseInt(th.unreadCount || "0") || 0
+    // Favourites quick-switch strip. hoselineFavCalls is a fresh JS array every ~800 ms; a
+    // Repeater on it destroyed and rebuilt every pill per tick (and lost presses spanning a
+    // tick). Sync a ListModel in place instead, and only while this page is on screen.
+    ListModel { id: homeFavModel }
+    readonly property var _favStripSrc: (page.visible && appState && appState.hoselineFavCalls) ? appState.hoselineFavCalls : null
+    on_FavStripSrcChanged: page._syncFavStrip()
+    function _syncFavStrip() {
+        if (page._favStripSrc === null) return   // hidden: keep the last rows until shown again
+        var src = page._favStripSrc
+        var n = 0
+        for (var i = 0; i < src.length; i++) {
+            var item = src[i]
+            if (!item) continue
+            var row = {
+                tgid: String(item.tgid || ""),
+                tgName: String(item.tgName || ""),
+                sourceCall: String(item.sourceCall || ""),
+                isLive: !!item.isLive
+            }
+            if (n < homeFavModel.count) homeFavModel.set(n, row)
+            else homeFavModel.append(row)
+            n++
         }
-        return 0
+        while (homeFavModel.count > n)
+            homeFavModel.remove(homeFavModel.count - 1)
     }
+
+    function unreadFrom(dmrId) { return page.app ? page.app.unreadFrom(dmrId) : 0 }
 
     // Two columns (controls | live activity) from ~700pt: every landscape phone qualifies, not just the
     // Pro Max sizes, so the TX button and sliders never stretch across the whole screen
@@ -131,14 +149,7 @@ Page {
         function onStorageChanged() { page.replayRevision++ }
         function onReplayEnabledChanged() { page.replayRevision++ }
     }
-    function playHeardReplay(entry) {
-        if (!page.replayPlayer || !entry || !entry.latestClipId) return
-        var who = entry.callsign !== "" ? entry.callsign : qsTr("ID %1").arg(entry.dmrID || 0)
-        var tm = String(entry.latestClipTime || "")
-        var when = tm.length >= 16 ? tm.substring(11, 16) : ""
-        var label = (entry.latestClipKind === "tx" ? qsTr("My TX") + " · " : "") + who + (when !== "" ? " · " + when : "")
-        page.replayPlayer.play(entry.latestClipId, label)
-    }
+    function playHeardReplay(entry) { if (page.app) page.app.playHeardReplay(entry) }
     readonly property int captionLines: (page.wide || scroller.height >= 740 || !connectionSection.expanded) ? 3 : 2
     FontMetrics { id: captionMetrics; font.pixelSize: t.fsBody }
 
@@ -149,7 +160,10 @@ Page {
             connectionSection.expanded = !page.appState.connected
         }
     }
-    Component.onCompleted: if (appState && appState.connected) connectionSection.expanded = false
+    Component.onCompleted: {
+        if (appState && appState.connected) connectionSection.expanded = false
+        page._syncFavStrip()
+    }
 
     Flickable {
         id: scroller
@@ -683,7 +697,6 @@ Page {
                                 enabled: !(appState && appState.connecting)
                                 Accessible.name: qsTr("Microphone gain")
                                 onMoved: if (page.app) page.app.setMicGain(value)
-                                onValueChanged: if (pressed && page.app) page.app.setMicGain(value)
                             }
                             Label {
                                 text: Math.round(micSlider.value * 100) + "%"
@@ -709,7 +722,6 @@ Page {
                                 value: appState ? appState.spkVolume : 1.0
                                 Accessible.name: qsTr("Speaker volume")
                                 onMoved: if (page.app) page.app.setSpkVolume(value)
-                                onValueChanged: if (pressed && page.app) page.app.setSpkVolume(value)
                             }
                             Label {
                                 text: Math.round(spkSlider.value * 100) + "%"
@@ -761,7 +773,6 @@ Page {
                                 value: appState ? appState.spkPreampDb : 6
                                 Accessible.name: qsTr("Speaker clean pre-amp boost in decibels")
                                 onMoved: if (page.app) page.app.setSpkPreampDb(value)
-                                onValueChanged: if (pressed && page.app) page.app.setSpkPreampDb(value)
                             }
                             Item {
                                 Layout.preferredWidth: 46
@@ -914,7 +925,6 @@ Page {
                                 value: appState ? appState.rxJitterMs : 200
                                 Accessible.name: qsTr("Receive delay buffer in milliseconds")
                                 onMoved: if (page.app) page.app.setRxJitterMs(value)
-                                onValueChanged: if (pressed && page.app) page.app.setRxJitterMs(value)
                             }
                             Item {
                                 Layout.preferredWidth: 46
@@ -1233,152 +1243,21 @@ Page {
                                                     }
                                                 ]
 
-                                                delegate: Rectangle {
-                                                    id: vocCard
-                                                    required property var modelData
-                                                    Layout.fillWidth: true
-                                                    Layout.minimumWidth: 0
-                                                    Layout.preferredWidth: 100
-                                                    Layout.columnSpan: (modelData.spanLast && vocInnerCol.cols === 2) ? 2 : 1
-                                                    implicitHeight: vocCardCol.implicitHeight + 18
-                                                    radius: 10
-                                                    color: modelData.checked ? t.tint(t.accent, 0.16)
-                                                         : (vocCardMouse.pressed ? t.surface3 : t.surface2)
-                                                    border.color: modelData.checked ? t.accent : t.stroke
-                                                    border.width: 1
-                                                    scale: vocCardMouse.pressed ? 0.98 : 1.0
-                                                    Behavior on color { ColorAnimation { duration: t.durFast } }
-                                                    Behavior on border.color { ColorAnimation { duration: t.durFast } }
-                                                    Behavior on scale { NumberAnimation { duration: t.durFast; easing.type: Easing.OutCubic } }
-
-                                                    Accessible.role: Accessible.CheckBox
-                                                    Accessible.name: modelData.title + ". " + modelData.subtitle
-                                                    Accessible.description: modelData.desc
-                                                    Accessible.checkable: true
-                                                    Accessible.checked: modelData.checked
-
-                                                    function triggerToggle() {
-                                                        if (!page.app || !page.appState) return
-                                                        if (modelData.key === "swtx") page.app.setSwtx(!page.appState.swtx)
-                                                        else if (modelData.key === "swrx") page.app.setSwrx(!page.appState.swrx)
-                                                        else if (modelData.key === "agc") page.app.setAgc(!page.appState.agc)
-                                                    }
-
-                                                    function triggerHoldInfo() {
-                                                        txCol.showHoldGuide(modelData.title, modelData.badge, modelData.checked, modelData.desc)
-                                                    }
-
-                                                    ColumnLayout {
-                                                        id: vocCardCol
-                                                        anchors.left: parent.left
-                                                        anchors.right: parent.right
-                                                        anchors.top: parent.top
-                                                        anchors.margins: 9
-                                                        spacing: 4
-
-                                                        RowLayout {
-                            Layout.fillWidth: true
-                                                            spacing: 6
-
-                                                            Rectangle {
-                                                                radius: 5
-                                                                implicitHeight: 18
-                                                                implicitWidth: vocBadgeRow.implicitWidth + 10
-                                                                color: vocCard.modelData.checked ? t.tint(t.accent, 0.25) : t.surface3
-                                                                border.color: vocCard.modelData.checked ? t.tint(t.accent, 0.6) : t.stroke
-                                                                border.width: 1
-
-                                                                Row {
-                                                                    id: vocBadgeRow
-                                                                    anchors.centerIn: parent
-                                                                    spacing: 4
-                                                                    Label {
-                                                                        text: vocCard.modelData.icon
-                                                                        font.family: "FontAwesome"
-                                                                        font.pixelSize: 10
-                                                                        color: vocCard.modelData.checked ? t.accent : t.textMuted
-                                                                        anchors.verticalCenter: parent.verticalCenter
-                                                                    }
-                                                                    Label {
-                                                                        text: vocCard.modelData.badge
-                                                                        font.pixelSize: t.fsCaption - 1
-                                                                        font.bold: true
-                                                                        color: vocCard.modelData.checked ? t.text : t.textMuted
-                                                                        anchors.verticalCenter: parent.verticalCenter
-                                                                    }
-                                                                }
-                                                            }
-
-                                                            Item { Layout.fillWidth: true }
-
-                        Label {
-                                                                text: vocCard.modelData.checked ? qsTr("ON") : qsTr("OFF")
-                                                                font.pixelSize: t.fsCaption - 1
-                                                                font.bold: true
-                                                                color: vocCard.modelData.checked ? t.success : t.textMuted
-                                                            }
-
-                                                            Rectangle {
-                                                                width: 20
-                                                                height: 20
-                                                                radius: 10
-                                                                color: infoTapVoc.pressed ? t.surface3 : "transparent"
-                                                                Label {
-                                                                    anchors.centerIn: parent
-                                                                    text: "\uf05a"
-                                                                    font.family: "FontAwesome"
-                                                                    font.pixelSize: 11
-                                                                    color: t.textMuted
-                                                                }
-                                                                MouseArea {
-                                                                    id: infoTapVoc
-                                                                    anchors.fill: parent
-                                                                    anchors.margins: -4
-                                                                    z: 2
-                                                                    cursorShape: Qt.PointingHandCursor
-                                                                    onClicked: vocCard.triggerHoldInfo()
-                                                                }
-                                                            }
+                                                delegate: ToggleInfoCard {
+                                                        required property var modelData
+                                                        Layout.fillWidth: true
+                                                        Layout.minimumWidth: 0
+                                                        Layout.preferredWidth: 100
+                                                        Layout.columnSpan: (modelData.spanLast && vocInnerCol.cols === 2) ? 2 : 1
+                                                        info: modelData
+                                                        onToggleRequested: {
+                                                            if (!page.app || !page.appState) return
+                                                            if (modelData.key === "swtx") page.app.setSwtx(!page.appState.swtx)
+                                                            else if (modelData.key === "swrx") page.app.setSwrx(!page.appState.swrx)
+                                                            else if (modelData.key === "agc") page.app.setAgc(!page.appState.agc)
                                                         }
-
-                                                        Label {
-                            Layout.fillWidth: true
-                                                            text: vocCard.modelData.title
-                                                            font.pixelSize: t.fsSmall + 1
-                                                            font.bold: true
-                                                            color: t.text
-                                                            elide: Text.ElideRight
-                        }
-
-                        Label {
-                                                            Layout.fillWidth: true
-                                                            Layout.preferredWidth: 1
-                                                            text: vocCard.modelData.subtitle
-                            font.pixelSize: t.fsCaption
-                            color: t.textMuted
-                                                            wrapMode: Text.WordWrap
-                                                            maximumLineCount: 2
-                                                            elide: Text.ElideRight
-                                                        }
+                                                        onInfoRequested: txCol.showHoldGuide(modelData.title, modelData.badge, modelData.checked, modelData.desc)
                                                     }
-
-                                                    MouseArea {
-                                                        id: vocCardMouse
-                                                        anchors.fill: parent
-                                                        hoverEnabled: Qt.platform.os !== "ios" && Qt.platform.os !== "android"
-                                                        pressAndHoldInterval: 360
-                                                        cursorShape: Qt.PointingHandCursor
-                                                        onClicked: vocCard.triggerToggle()
-                                                        onPressAndHold: vocCard.triggerHoldInfo()
-                                                    }
-
-                                                    ToolTip {
-                                                        visible: vocCardMouse.hoverEnabled && vocCardMouse.containsMouse && !vocCardMouse.pressed
-                                                        delay: 500
-                                                        timeout: 5000
-                                                        text: vocCard.modelData.desc
-                                                    }
-                                                }
                                             }
                                         }
 
@@ -1704,165 +1583,32 @@ Page {
                                                     }
                                                 ]
 
-                                                delegate: Rectangle {
-                                                    id: clarityCard
-                                                    required property int index
-                                                    required property var modelData
-                                                    Layout.fillWidth: true
-                                                    Layout.columnSpan: (index === 4 && clarityCol.cols === 2) ? 2 : 1
-                                                    Layout.minimumWidth: 0
-                                                    Layout.preferredWidth: 100
-                                                    implicitHeight: clarityCardCol.implicitHeight + 18
-                                                    radius: 10
-                                                    color: modelData.checked ? t.tint(t.accent, 0.16)
-                                                         : (clarityCardMouse.pressed ? t.surface3 : t.surface2)
-                                                    border.color: modelData.checked ? t.accent : t.stroke
-                                                    border.width: 1
-                                                    scale: clarityCardMouse.pressed ? 0.98 : 1.0
-                                                    Behavior on color { ColorAnimation { duration: t.durFast } }
-                                                    Behavior on border.color { ColorAnimation { duration: t.durFast } }
-                                                    Behavior on scale { NumberAnimation { duration: t.durFast; easing.type: Easing.OutCubic } }
-
-                                                    Accessible.role: Accessible.CheckBox
-                                                    Accessible.name: modelData.title + ". " + modelData.subtitle
-                                                    Accessible.description: modelData.desc
-                                                    Accessible.checkable: true
-                                                    Accessible.checked: modelData.checked
-
-                                                    function triggerToggle() {
-                                                        if (!page.app || !page.appState) return
-                                                        if (modelData.key === "rx") {
-                                                            page.app.setRxClean(!page.appState.rxClean)
-                                                        } else if (modelData.key === "nr") {
-                                                            // Cycle Off (0) -> Natural (1) -> Neural AI (2) -> Off (0)
-                                                            var nextNr = (page.appState.noiseReductionMode + 1) % 3
-                                                            page.app.setNoiseReductionMode(nextNr)
-                                                        } else if (modelData.key === "hd") {
-                                                            page.app.setHdUpscale(!page.appState.hdUpscale)
-                                                        } else if (modelData.key === "tx") {
-                                                            page.app.setTxEnhance(!page.appState.txEnhance)
-                                                        } else if (modelData.key === "cc") {
-                                                            page.app.setTranscriptionEnabled(!page.appState.transcriptionEnabled)
-                                                        }
-                                                    }
-
-                                                    function triggerHoldInfo() {
-                                                        clarityCol.showHoldGuide(modelData.title, modelData.badge, modelData.checked, modelData.desc)
-                                                    }
-
-                                                    ColumnLayout {
-                                                        id: clarityCardCol
-                                                        anchors.left: parent.left
-                                                        anchors.right: parent.right
-                                                        anchors.top: parent.top
-                                                        anchors.margins: 9
-                                                        spacing: 4
-
-                                                        RowLayout {
-                                                            Layout.fillWidth: true
-                                                            spacing: 6
-
-                                                            Rectangle {
-                                                                radius: 5
-                                                                implicitHeight: 18
-                                                                implicitWidth: clarityBadgeRow.implicitWidth + 10
-                                                                color: clarityCard.modelData.checked ? t.tint(t.accent, 0.25) : t.surface3
-                                                                border.color: clarityCard.modelData.checked ? t.tint(t.accent, 0.6) : t.stroke
-                                                                border.width: 1
-
-                                                                Row {
-                                                                    id: clarityBadgeRow
-                                                                    anchors.centerIn: parent
-                                                                    spacing: 4
-                                                                    Label {
-                                                                        text: clarityCard.modelData.icon
-                                                                        font.family: "FontAwesome"
-                                                                        font.pixelSize: 10
-                                                                        color: clarityCard.modelData.checked ? t.accent : t.textMuted
-                                                                        anchors.verticalCenter: parent.verticalCenter
-                                                                    }
-                                                                    Label {
-                                                                        text: clarityCard.modelData.badge
-                                                                        font.pixelSize: t.fsCaption - 1
-                                                                        font.bold: true
-                                                                        color: clarityCard.modelData.checked ? t.text : t.textMuted
-                                                                        anchors.verticalCenter: parent.verticalCenter
-                                                                    }
-                                                                }
-                                                            }
-
-                                                            Item { Layout.fillWidth: true }
-
-                                                            Label {
-                                                                text: clarityCard.modelData.checked ? qsTr("ON") : qsTr("OFF")
-                                                                font.pixelSize: t.fsCaption - 1
-                                                                font.bold: true
-                                                                color: clarityCard.modelData.checked ? t.success : t.textMuted
-                                                            }
-
-                                                            Rectangle {
-                                                                width: 20
-                                                                height: 20
-                                                                radius: 10
-                                                                color: infoTapClarity.pressed ? t.surface3 : "transparent"
-                                                                Label {
-                                                                    anchors.centerIn: parent
-                                                                    text: "\uf05a"
-                                                                    font.family: "FontAwesome"
-                                                                    font.pixelSize: 11
-                                                                    color: t.textMuted
-                                                                }
-                                                                MouseArea {
-                                                                    id: infoTapClarity
-                                                                    anchors.fill: parent
-                                                                    anchors.margins: -4
-                                                                    z: 2
-                                                                    cursorShape: Qt.PointingHandCursor
-                                                                    onClicked: clarityCard.triggerHoldInfo()
-                                                                }
+                                                delegate: ToggleInfoCard {
+                                                        required property int index
+                                                        required property var modelData
+                                                        Layout.fillWidth: true
+                                                        Layout.columnSpan: (index === 4 && clarityCol.cols === 2) ? 2 : 1
+                                                        Layout.minimumWidth: 0
+                                                        Layout.preferredWidth: 100
+                                                        info: modelData
+                                                        onToggleRequested: {
+                                                            if (!page.app || !page.appState) return
+                                                            if (modelData.key === "rx") {
+                                                                page.app.setRxClean(!page.appState.rxClean)
+                                                            } else if (modelData.key === "nr") {
+                                                                // Cycle Off (0) -> Natural (1) -> Neural AI (2) -> Off (0)
+                                                                var nextNr = (page.appState.noiseReductionMode + 1) % 3
+                                                                page.app.setNoiseReductionMode(nextNr)
+                                                            } else if (modelData.key === "hd") {
+                                                                page.app.setHdUpscale(!page.appState.hdUpscale)
+                                                            } else if (modelData.key === "tx") {
+                                                                page.app.setTxEnhance(!page.appState.txEnhance)
+                                                            } else if (modelData.key === "cc") {
+                                                                page.app.setTranscriptionEnabled(!page.appState.transcriptionEnabled)
                                                             }
                                                         }
-
-                                                        Label {
-                                                            Layout.fillWidth: true
-                                                            text: clarityCard.modelData.title
-                                                            font.pixelSize: t.fsSmall + 1
-                                                            font.bold: true
-                                                            color: t.text
-                                                            elide: Text.ElideRight
-                                                        }
-
-                                                        Label {
-                                                            Layout.fillWidth: true
-                                                            Layout.preferredWidth: 1
-                                                            text: clarityCard.modelData.subtitle
-                                                            font.pixelSize: t.fsCaption
-                                                            color: t.textMuted
-                                                            wrapMode: Text.WordWrap
-                                                            maximumLineCount: 2
-                                                            elide: Text.ElideRight
-                                                        }
+                                                        onInfoRequested: clarityCol.showHoldGuide(modelData.title, modelData.badge, modelData.checked, modelData.desc)
                                                     }
-
-                                                    MouseArea {
-                                                        id: clarityCardMouse
-                                                        anchors.fill: parent
-                                                        // Keep vertical scroll in the parent Flickable from eating card taps.
-                                                        preventStealing: true
-                                                        hoverEnabled: Qt.platform.os !== "ios" && Qt.platform.os !== "android"
-                                                        pressAndHoldInterval: 360
-                                                        cursorShape: Qt.PointingHandCursor
-                                                        onClicked: clarityCard.triggerToggle()
-                                                        onPressAndHold: clarityCard.triggerHoldInfo()
-                                                    }
-
-                                                    ToolTip {
-                                                        visible: clarityCardMouse.hoverEnabled && clarityCardMouse.containsMouse && !clarityCardMouse.pressed
-                                                        delay: 500
-                                                        timeout: 5000
-                                                        text: clarityCard.modelData.desc
-                                                    }
-                                                }
                                             }
                                         }
 
@@ -1941,6 +1687,7 @@ Page {
 
                                                     Accessible.role: Accessible.Button
                                                     Accessible.name: ccSettingsLbl.text
+                                                    Accessible.onPressAction: if (page.app) page.app.navigate("settings")
 
                                                     Label {
                                                         id: ccSettingsLbl
@@ -2198,8 +1945,9 @@ Page {
                                     Layout.minimumWidth: 0
                                     text: {
                                         if (appState && appState.favScanActive) {
-                                            return qsTr("Scanning Favourites") +
-                                                   ((appState.hoselineActiveFavCount > 0) ? (" • " + appState.hoselineActiveFavCount + " " + qsTr("Live")) : "")
+                                            return appState.hoselineActiveFavCount > 0
+                                                   ? qsTr("Scanning Favourites • %1 Live").arg(appState.hoselineActiveFavCount)
+                                                   : qsTr("Scanning Favourites")
                                         }
                                         if (appState && appState.hoselineActiveFavCount > 0) {
                                             return qsTr("Favourites • %1 On Air").arg(appState.hoselineActiveFavCount)
@@ -2245,11 +1993,19 @@ Page {
                                         }
                                     }
 
+                                    function activate() {
+                                        if (page.app && page.appState) page.app.setFavScanActive(!page.appState.favScanActive)
+                                    }
+                                    Accessible.role: Accessible.Button
+                                    Accessible.name: homeFavScanBtn.scanning ? qsTr("Stop scanning favourites") : qsTr("Scan favourites")
+                                    Accessible.onPressAction: homeFavScanBtn.activate()
+
                                     MouseArea {
                                         anchors.fill: parent
-                                        anchors.margins: -5
+                                        // 30 px visual, 44 px touch target
+                                        anchors.margins: -7
                                         cursorShape: Qt.PointingHandCursor
-                                        onClicked: if (page.app && page.appState) page.app.setFavScanActive(!page.appState.favScanActive)
+                                        onClicked: homeFavScanBtn.activate()
                                     }
                                 }
 
@@ -2272,9 +2028,13 @@ Page {
                                         color: t.accent
                                     }
 
+                                    Accessible.role: Accessible.Button
+                                    Accessible.name: qsTr("Next live favourite")
+                                    Accessible.onPressAction: if (page.app) page.app.scanHopNext(true)
+
                                     MouseArea {
                                         anchors.fill: parent
-                                        anchors.margins: -5
+                                        anchors.margins: -7
                                         cursorShape: Qt.PointingHandCursor
                                         onClicked: if (page.app) page.app.scanHopNext(true)
                                     }
@@ -2311,9 +2071,13 @@ Page {
                                         }
                                     }
 
+                                    Accessible.role: Accessible.Button
+                                    Accessible.name: qsTr("Open Scan")
+                                    Accessible.onPressAction: if (page.app) page.app.navigate("scan")
+
                                     MouseArea {
                                         anchors.fill: parent
-                                        anchors.margins: -5
+                                        anchors.margins: -7
                                         cursorShape: Qt.PointingHandCursor
                                         onClicked: if (page.app) page.app.navigate("scan")
                                     }
@@ -2324,7 +2088,7 @@ Page {
                             Flickable {
                                 id: homeFavStrip
                                 Layout.fillWidth: true
-                                visible: !!(appState && appState.hoselineFavCalls && appState.hoselineFavCalls.length > 0)
+                                visible: homeFavModel.count > 0
                                 implicitHeight: 34
                                 contentWidth: homeFavRow.implicitWidth
                                 contentHeight: 34
@@ -2337,12 +2101,14 @@ Page {
                                     spacing: 6
 
                                     Repeater {
-                                        model: appState ? (appState.hoselineFavCalls || []) : []
+                                        model: homeFavModel
                                         delegate: Rectangle {
                                             id: homeFavPill
-                                            required property var modelData
-                                            readonly property bool isLive: !!modelData.isLive
-                                            readonly property bool isTuned: !!(appState && String(appState.dmrtgid) === String(modelData.tgid))
+                                            required property string tgid
+                                            required property string tgName
+                                            required property string sourceCall
+                                            required property bool isLive
+                                            readonly property bool isTuned: !!(appState && String(appState.dmrtgid) === String(tgid))
 
                                             height: 32
                                             anchors.verticalCenter: parent.verticalCenter
@@ -2371,12 +2137,12 @@ Page {
 
                                                 Label {
                                                     text: {
-                                                        var tgStr = "TG " + homeFavPill.modelData.tgid
-                                                        if (homeFavPill.isLive && homeFavPill.modelData.sourceCall) {
-                                                            return tgStr + " · " + homeFavPill.modelData.sourceCall
+                                                        var tgStr = "TG " + homeFavPill.tgid
+                                                        if (homeFavPill.isLive && homeFavPill.sourceCall) {
+                                                            return tgStr + " · " + homeFavPill.sourceCall
                                                         }
-                                                        if (homeFavPill.modelData.tgName) {
-                                                            return tgStr + " · " + homeFavPill.modelData.tgName
+                                                        if (homeFavPill.tgName) {
+                                                            return tgStr + " · " + homeFavPill.tgName
                                                         }
                                                         return tgStr
                                                     }
@@ -2388,12 +2154,23 @@ Page {
                                                 }
                                             }
 
+                                            Accessible.role: Accessible.Button
+                                            Accessible.name: qsTr("Tune talkgroup %1").arg(homeFavPill.tgid)
+                                            Accessible.onPressAction: {
+                                                if (page.app) page.app.quickSwitchToTalkgroup(String(homeFavPill.tgid), false)
+                                            }
+
                                             MouseArea {
                                                 anchors.fill: parent
                                                 cursorShape: Qt.PointingHandCursor
+                                                // Rows update in place as the list re-sorts: tune what was pressed.
+                                                property string pressedTg: ""
+                                                onPressed: pressedTg = String(homeFavPill.tgid)
                                                 onClicked: {
+                                                    var tg = pressedTg !== "" ? pressedTg : String(homeFavPill.tgid)
+                                                    pressedTg = ""
                                                     if (page.app) {
-                                                        page.app.quickSwitchToTalkgroup(String(homeFavPill.modelData.tgid), false)
+                                                        page.app.quickSwitchToTalkgroup(tg, false)
                                                     }
                                                 }
                                             }
@@ -2405,7 +2182,7 @@ Page {
                             // Hint when no Favourite TGs are pinned yet
                             Label {
                                 Layout.fillWidth: true
-                                visible: !(appState && appState.hoselineFavCalls && appState.hoselineFavCalls.length > 0)
+                                visible: homeFavModel.count === 0
                                 text: qsTr("Star any Talkgroup in Recent TGs or Scan to quick-switch and scan active favourites here.")
                                 font.pixelSize: t.fsCaption - 1
                                 color: t.textMuted
@@ -2701,8 +2478,14 @@ Page {
                                         color: t.textMuted
                                         elide: Text.ElideRight
                                     }
+                                    Accessible.role: Accessible.Button
+                                    Accessible.name: qsTr("Transcription language %1. Open settings").arg(langPillLabel.text)
+                                    Accessible.onPressAction: if (page.app) page.app.navigate("settings")
                                     MouseArea {
                                         anchors.fill: parent
+                                        // 28 px visual, 44 px touch target
+                                        anchors.topMargin: -8
+                                        anchors.bottomMargin: -8
                                         cursorShape: Qt.PointingHandCursor
                                         onClicked: if (page.app) page.app.navigate("settings")
                                     }
@@ -2741,9 +2524,13 @@ Page {
                                         }
                                     }
 
+                                    Accessible.role: Accessible.Button
+                                    Accessible.name: (appState && appState.transcriptionEnabled) ? qsTr("Turn captions off") : qsTr("Turn captions on")
+                                    Accessible.onPressAction: if (page.app && page.appState) page.app.setTranscriptionEnabled(!page.appState.transcriptionEnabled)
+
                                     MouseArea {
                                         anchors.fill: parent
-                                        anchors.margins: -4
+                                        anchors.margins: -8
                                         cursorShape: Qt.PointingHandCursor
                                         onClicked: if (page.app && page.appState) page.app.setTranscriptionEnabled(!page.appState.transcriptionEnabled)
                                     }
@@ -3221,6 +3008,10 @@ Page {
                                 anchors.verticalCenter: parent.verticalCenter
                             }
                         }
+
+                        Accessible.role: Accessible.Link
+                        Accessible.name: miniDonatePill.modelData.label
+                        Accessible.onPressAction: Qt.openUrlExternally(miniDonatePill.modelData.url)
 
                         MouseArea {
                             id: miniDonateMouse

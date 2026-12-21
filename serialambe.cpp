@@ -17,6 +17,7 @@
 
 #include <QMap>
 #include <QThread>
+#include <QTimer>
 #include <QDebug>
 #include <QtMath>
 #ifndef Q_OS_ANDROID
@@ -63,6 +64,24 @@ const uint8_t AMBE3000_VERSION[5] = {AMBE3000_START_BYTE, 0x00, 0x01, AMBE3000_T
 //const uint8_t AMBE2020[48] = {0x13, 0xec, 0x00, 0x00, 0x10, 0x30, 0x00, 0x01, 0x00, 0x00, 0x42, 0x30, 0x00, 0x48, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xff, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 };
 //const uint8_t AMBE2020[4] = {0x04, 0x20, 0x01, 0x00};
 const uint8_t AMBE2020[5] = {0x05, 0x00, 0x18, 0x00, 0x01};
+
+// DV Dongle (AMBE2020) framing. Each packet starts with a 2-byte little-endian
+// header: low 13 bits = total length, top 3 bits = type.
+#define DVD_AMBE_HDR0	0x32	// 50-byte AMBE packet, AMBE bits at offset 24
+#define DVD_AMBE_HDR1	0xa0
+#define DVD_AMBE_LEN	50
+#define DVD_AMBE_OFFSET	24
+#define DVD_PCM_HDR0	0x42	// 322-byte PCM packet, 160 little-endian samples
+#define DVD_PCM_HDR1	0x81
+#define DVD_PCM_LEN		322
+
+static inline int16_t clamp_pcm(qreal v)
+{
+	if(v > 32767.0) return 32767;
+	if(v < -32768.0) return -32768;
+	return static_cast<int16_t>(v);
+}
+
 SerialAMBE::SerialAMBE(QString protocol) :
 	m_protocol(protocol),
 	m_decode_gain(1.0)
@@ -71,7 +90,38 @@ SerialAMBE::SerialAMBE(QString protocol) :
 
 SerialAMBE::~SerialAMBE()
 {
-	m_serial->close();
+	if(!m_serial){
+		return;
+	}
+#ifdef Q_OS_ANDROID
+	// The Android port is a shared singleton: only close it if we still own it.
+	if(AndroidSerialPort::GetInstance().isOwner(this)){
+		m_serial->close();
+		AndroidSerialPort::GetInstance().release(this);
+	}
+#else
+	m_serial->close();	// QSerialPort is our child and is deleted with us
+#endif
+}
+
+bool SerialAMBE::owns_port() const
+{
+	if(!m_serial){
+		return false;
+	}
+#ifdef Q_OS_ANDROID
+	return AndroidSerialPort::GetInstance().isOwner(this);
+#else
+	return true;
+#endif
+}
+
+void SerialAMBE::write_packet(const uint8_t *p, int len)
+{
+	if(!owns_port()){
+		return;
+	}
+	m_serial->write(reinterpret_cast<char *>(const_cast<uint8_t *>(p)), len);
 }
 
 QMap<QString, QString> SerialAMBE::discover_devices()
@@ -111,7 +161,9 @@ void SerialAMBE::connect_to_serial(QString p)
 
 	if((m_protocol != "P25") && (m_protocol != "M17") && (p != "")){
 #ifndef Q_OS_ANDROID
-		m_serial = new QSerialPort;
+		if(!m_serial){
+			m_serial = new QSerialPort(this);
+		}
 		QSerialPortInfo info(*m_serial);
 		QString out = "Port: " + info.portName() + ENDLINE
 			+ "Location: " + info.systemLocation() + ENDLINE
@@ -129,6 +181,10 @@ void SerialAMBE::connect_to_serial(QString p)
 
 #else
 		m_serial = &AndroidSerialPort::GetInstance();
+		if(!AndroidSerialPort::GetInstance().isOwner(nullptr) && !AndroidSerialPort::GetInstance().isOwner(this)){
+			qDebug() << "SerialAMBE: USB serial port was in use by another device; taking it over";
+		}
+		AndroidSerialPort::GetInstance().claim(this);
         connect(m_serial, SIGNAL(device_ready()), this, SLOT(config_ambe()));
         //connect(m_serial, SIGNAL(device_denied()), this, SLOT(config_ambe()));
 #endif
@@ -154,24 +210,44 @@ void SerialAMBE::connect_to_serial(QString p)
 
 void SerialAMBE::config_ambe()
 {
+	if(!owns_port()){
+		return;
+	}
+	// A new config run (e.g. device_ready fired again) cancels any run still in progress.
+	const quint32 gen = ++m_configGen;
+	m_serialdata.clear();
+
+	if(m_description == "DV Dongle"){
+		config_ambe_rate(gen);
+		return;
+	}
+
+	// Same byte order and 100 ms gaps as before, but driven by timers instead of
+	// QThread::msleep so the mode thread keeps running while the chip answers.
+	m_serial->setFlowControl(QSerialPort::HardwareControl);
+	m_serial->setRequestToSend(true);
+	write_packet(AMBE3000_PARITY_DISABLE, sizeof(AMBE3000_PARITY_DISABLE));
+	QTimer::singleShot(100, this, [this, gen]() {
+		if(gen != m_configGen) return;
+		write_packet(AMBE3000_PRODID, sizeof(AMBE3000_PRODID));
+		QTimer::singleShot(100, this, [this, gen]() {
+			if(gen != m_configGen) return;
+			write_packet(AMBE3000_VERSION, sizeof(AMBE3000_VERSION));
+			QTimer::singleShot(100, this, [this, gen]() {
+				if(gen != m_configGen) return;
+				config_ambe_rate(gen);
+			});
+		});
+	});
+}
+
+void SerialAMBE::config_ambe_rate(quint32 gen)
+{
+	if((gen != m_configGen) || !owns_port()){
+		return;
+	}
     QByteArray a;
     a.clear();
-    if(m_description != "DV Dongle"){
-        m_serial->setFlowControl(QSerialPort::HardwareControl);
-        m_serial->setRequestToSend(true);
-        a.append(reinterpret_cast<const char*>(AMBE3000_PARITY_DISABLE), sizeof(AMBE3000_PARITY_DISABLE));
-        m_serial->write(a);
-        QThread::msleep(100);
-        a.clear();
-        a.append(reinterpret_cast<const char*>(AMBE3000_PRODID), sizeof(AMBE3000_PRODID));
-        m_serial->write(a);
-        QThread::msleep(100);
-        a.clear();
-        a.append(reinterpret_cast<const char*>(AMBE3000_VERSION), sizeof(AMBE3000_VERSION));
-        m_serial->write(a);
-        QThread::msleep(100);
-        a.clear();
-    }
 
     if(m_protocol == "DMR"){
         a.append(reinterpret_cast<const char*>(AMBE3000_2450_1150), sizeof(AMBE3000_2450_1150));
@@ -196,9 +272,6 @@ void SerialAMBE::config_ambe()
 #ifdef DEBUG
     fprintf(stderr, "SENDHW %d:%d:", a.size(), m_serialdata.size());
     for(int i = 0; i < a.size(); ++i){
-        //if((d.data()[i] == 0x61) && (data.data()[i+1] == 0x01) && (data.data()[i+2] == 0x42) && (data.data()[i+3] == 0x02)){
-        //	i+= 6;
-        //}
         fprintf(stderr, "%02x ", (unsigned char)a.data()[i]);
     }
     fprintf(stderr, "\n");
@@ -209,6 +282,11 @@ void SerialAMBE::config_ambe()
 
 void SerialAMBE::receive_serial(QByteArray d)
 {
+#ifdef Q_OS_ANDROID
+	if(!AndroidSerialPort::GetInstance().isOwner(this)){
+		return;	// bytes belong to the modem that now owns the port
+	}
+#endif
 	for(int i = 0; i < d.size(); i++){
 		m_serialdata.append(d[i]);
 	}
@@ -223,6 +301,9 @@ void SerialAMBE::receive_serial(QByteArray d)
 
 void SerialAMBE::process_serial()
 {
+	if(!m_serial){
+		return;
+	}
 	QByteArray d = m_serial->readAll();
 	for(int i = 0; i < d.size(); i++){
 		m_serialdata.append(d[i]);
@@ -230,9 +311,6 @@ void SerialAMBE::process_serial()
 #ifdef DEBUG
 	fprintf(stderr, "AMBEHW %d:%d:", d.size(), m_serialdata.size());
 	for(int i = 0; i < d.size(); ++i){
-		//if((d.data()[i] == 0x61) && (data.data()[i+1] == 0x01) && (data.data()[i+2] == 0x42) && (data.data()[i+3] == 0x02)){
-		//	i+= 6;
-		//}
 		fprintf(stderr, "%02x ", (unsigned char)d.data()[i]);
 	}
 	fprintf(stderr, "\n");
@@ -249,6 +327,7 @@ void SerialAMBE::process_serial()
 
 void SerialAMBE::decode(uint8_t *ambe)
 {
+	m_2020tx = false;
 	if(m_description == "DV Dongle"){
 		decode_2020(ambe);
 	}
@@ -259,18 +338,25 @@ void SerialAMBE::decode(uint8_t *ambe)
 
 void SerialAMBE::encode(int16_t *audio)
 {
+	m_2020tx = true;
+	if(m_description == "DV Dongle"){
+		encode_2020(audio);
+		return;
+	}
+	encode_3000(audio);
+}
+
+void SerialAMBE::encode_3000(int16_t *audio)
+{
 	uint8_t packet[327] = {AMBE3000_START_BYTE, 0x01, 0x43, AMBE3000_TYPE_SPEECH, 0x40, 0x00, 0xa0};
 	for(int i = 0; i < 160; ++i){
 		packet [(i*2)+7] = (audio[i] >> 8) & 0xff;
 		packet [(i*2)+8] = audio[i] & 0xff;
 	}
-	m_serial->write((char *)packet, 327);
+	write_packet(packet, 327);
 #ifdef DEBUG
 			fprintf(stderr, "SENDHW: ");
 			for(int i = 0; i < 326; ++i){
-				//if((d.data()[i] == 0x61) && (data.data()[i+1] == 0x01) && (data.data()[i+2] == 0x42) && (data.data()[i+3] == 0x02)){
-				//	i+= 6;
-				//}
 				fprintf(stderr, "%02x ", packet[i]);
 			}
 			fprintf(stderr, "\n");
@@ -283,11 +369,28 @@ void SerialAMBE::decode_2020(uint8_t *ambe)
 	uint8_t packet[50] = {0x32, 0xa0, 0xec, 0x13, 0x00, 0x00, 0x30, 0x10, 0x01, 0x00, 0x00, 0x00, 0x30, 0x42, 0x48, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xff, 0x00, 0x00, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 };
 	uint8_t pcm[322];
 	memset(pcm, 0, 322);
-	pcm[0] = 0x42;
-	pcm[1] = 0x81;
-	memcpy(packet+24, ambe, packet_size);
-	m_serial->write((char *)packet, 50);
-	m_serial->write((char *)pcm, 322);
+	pcm[0] = DVD_PCM_HDR0;
+	pcm[1] = DVD_PCM_HDR1;
+	memcpy(packet+DVD_AMBE_OFFSET, ambe, packet_size);
+	write_packet(packet, 50);
+	write_packet(pcm, 322);
+}
+
+void SerialAMBE::encode_2020(int16_t *audio)
+{
+	// Lockstep with decode_2020: an AMBE packet with empty bits plus a PCM
+	// packet of 160 little-endian samples. The dongle answers with the AMBE
+	// encoding of the PCM (and a PCM decode of the empty AMBE, which we drop).
+	uint8_t packet[50] = {0x32, 0xa0, 0xec, 0x13, 0x00, 0x00, 0x30, 0x10, 0x01, 0x00, 0x00, 0x00, 0x30, 0x42, 0x48, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xff, 0x00, 0x00, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 };
+	uint8_t pcm[DVD_PCM_LEN];
+	pcm[0] = DVD_PCM_HDR0;
+	pcm[1] = DVD_PCM_HDR1;
+	for(int i = 0; i < 160; ++i){
+		pcm[2 + (i*2)] = audio[i] & 0xff;
+		pcm[3 + (i*2)] = (audio[i] >> 8) & 0xff;
+	}
+	write_packet(packet, 50);
+	write_packet(pcm, DVD_PCM_LEN);
 }
 
 void SerialAMBE::decode_3000(uint8_t *ambe)
@@ -299,90 +402,143 @@ void SerialAMBE::decode_3000(uint8_t *ambe)
 	}
 	memcpy(packet+6, ambe, packet_size);
 
-	m_serial->write((char *)packet, (6 + packet_size));
+	write_packet(packet, (6 + packet_size));
+}
+
+static bool dvd_is_ambe(const QQueue<char> &q, int at)
+{
+	return (q.size() >= at + 2) && ((uint8_t)q[at] == DVD_AMBE_HDR0) && ((uint8_t)q[at+1] == DVD_AMBE_HDR1);
+}
+
+static bool dvd_is_pcm(const QQueue<char> &q, int at)
+{
+	return (q.size() >= at + 2) && ((uint8_t)q[at] == DVD_PCM_HDR0) && ((uint8_t)q[at+1] == DVD_PCM_HDR1);
 }
 
 void SerialAMBE::process_serial_2020()
 {
-	if( (m_serialdata.size() > 321) &&
-		((uint8_t)m_serialdata[0] == 0x42) &&
-		((uint8_t)m_serialdata[1] == 0x81)
-		)
-	{
-		emit data_ready();
+	// Resync: drop bytes until the queue starts with a known packet header.
+	while(m_serialdata.size() >= 2 && !dvd_is_ambe(m_serialdata, 0) && !dvd_is_pcm(m_serialdata, 0)){
+		m_serialdata.dequeue();
 	}
-	if( (m_serialdata.size() > 49) &&
-		((uint8_t)m_serialdata[0] == 0x32) &&
-		((uint8_t)m_serialdata[1] == 0xa0) &&
-		((uint8_t)m_serialdata[0] == 0xec) &&
-		((uint8_t)m_serialdata[1] == 0x13)
-		)
-	{
-		emit data_ready();
+	if(m_2020tx){
+		// TX: the AMBE output is what the mode wants (get_ambe skips PCM).
+		int at = 0;
+		while(dvd_is_pcm(m_serialdata, at) && (m_serialdata.size() >= at + DVD_PCM_LEN)){
+			at += DVD_PCM_LEN;
+		}
+		if(dvd_is_ambe(m_serialdata, at) && (m_serialdata.size() >= at + DVD_AMBE_LEN)){
+			emit data_ready();
+		}
 	}
+	// RX: get_audio() is polled by the mode and drops the AMBE half itself.
+}
+
+bool SerialAMBE::get_ambe_2020(uint8_t *ambe)
+{
+	// Drop decoded PCM (from the empty AMBE we sent) ahead of the AMBE result.
+	while(dvd_is_pcm(m_serialdata, 0) && (m_serialdata.size() >= DVD_PCM_LEN)){
+		for(int i = 0; i < DVD_PCM_LEN; ++i) m_serialdata.dequeue();
+	}
+	if(!dvd_is_ambe(m_serialdata, 0) || (m_serialdata.size() < DVD_AMBE_LEN)){
+		return false;
+	}
+	for(int i = 0; i < DVD_AMBE_LEN; ++i){
+		const char c = m_serialdata.dequeue();
+		if((i >= DVD_AMBE_OFFSET) && (i < DVD_AMBE_OFFSET + packet_size)){
+			ambe[i - DVD_AMBE_OFFSET] = (uint8_t)c;
+		}
+	}
+	return true;
+}
+
+bool SerialAMBE::get_audio_2020(int16_t *audio)
+{
+	// Drop the AMBE encoding of the silence we sent alongside each decode.
+	while(dvd_is_ambe(m_serialdata, 0) && (m_serialdata.size() >= DVD_AMBE_LEN)){
+		for(int i = 0; i < DVD_AMBE_LEN; ++i) m_serialdata.dequeue();
+	}
+	if(!dvd_is_pcm(m_serialdata, 0) || (m_serialdata.size() < DVD_PCM_LEN)){
+		return false;
+	}
+	m_serialdata.dequeue();
+	m_serialdata.dequeue();
+	for(int i = 0; i < 160; ++i){
+		const uint8_t lo = (uint8_t)m_serialdata.dequeue();
+		const uint8_t hi = (uint8_t)m_serialdata.dequeue();
+		const int16_t s = (int16_t)((hi << 8) | lo);
+		audio[i] = clamp_pcm((qreal)s * m_decode_gain);
+	}
+	return true;
 }
 
 void SerialAMBE::process_serial_3000()
 {
-	if(m_serialdata.size() < 3){
-		return;
+	// Every AMBE3000 packet starts with 0x61: drop anything else at the front.
+	while(!m_serialdata.isEmpty() && ((uint8_t)m_serialdata[0] != AMBE3000_START_BYTE)){
+		m_serialdata.dequeue();
 	}
 
-	while( (m_serialdata.size() > 3) &&
-		   (m_serialdata[0] == AMBE3000_START_BYTE) &&
-		   (m_serialdata[3] == 0x00) &&
-		   (m_serialdata.size() >= m_serialdata[2])
+	// Config replies: 0x61, 16-bit big-endian payload length, type 0x00, then payload.
+	while( (m_serialdata.size() >= 4) &&
+		   ((uint8_t)m_serialdata[0] == AMBE3000_START_BYTE) &&
+		   (m_serialdata[3] == AMBE3000_TYPE_CONFIG)
 		)
 	{
-		switch(m_serialdata[4]){
-		case AMBE3000_PKT_PARITYMODE:
-			if(!m_serialdata[5]){
-				qDebug() << "AMBE3000 Parity disabled";
-			}
-			else{
-				qDebug() << "ERROR: AMBE3000 Parity not disabled";
-			}
-			break;
-		case AMBE3000_PKT_PRODID:
-			m_ambeprodid.clear();
-
-			for(int i = 0; i < (m_serialdata[2] - 2); ++i){
-				m_ambeprodid.append(m_serialdata[5+i]);
-			}
-
-			qDebug() << "PRODID == " << m_ambeprodid;
-			break;
-		case AMBE3000_PKT_VERSTRING:
-			m_ambeverstring.clear();
-
-			for(int i = 0; i < (m_serialdata[2] - 2); ++i){
-				m_ambeverstring.append(m_serialdata[5+i]);
-			}
-
-			qDebug() << "VERSTRING == " << m_ambeverstring;
-			break;
-		case AMBE3000_PKT_RATEP:
-			if(!m_serialdata[5]){
-				qDebug() << "AMBE3000 Rate set";
-				emit connected(true);
-			}
-			else{
-				qDebug() << "ERROR: AMBE3000 Rate not set";
-				emit connected(false);
-			}
-			break;
-		default:
-			break;
+		const int len = ((uint8_t)m_serialdata[1] << 8) | (uint8_t)m_serialdata[2];
+		if(m_serialdata.size() < len + 4){
+			break;	// wait for the rest of the packet
 		}
 
-		do {
+		if(len >= 1){
+			switch((uint8_t)m_serialdata[4]){
+			case AMBE3000_PKT_PARITYMODE:
+				if((len >= 2) && !m_serialdata[5]){
+					qDebug() << "AMBE3000 Parity disabled";
+				}
+				else{
+					qDebug() << "ERROR: AMBE3000 Parity not disabled";
+				}
+				break;
+			case AMBE3000_PKT_PRODID:
+				m_ambeprodid.clear();
+				for(int i = 0; i < (len - 2); ++i){
+					m_ambeprodid.append(m_serialdata[5+i]);
+				}
+				qDebug() << "PRODID == " << m_ambeprodid;
+				break;
+			case AMBE3000_PKT_VERSTRING:
+				m_ambeverstring.clear();
+				for(int i = 0; i < (len - 2); ++i){
+					m_ambeverstring.append(m_serialdata[5+i]);
+				}
+				qDebug() << "VERSTRING == " << m_ambeverstring;
+				break;
+			case AMBE3000_PKT_RATEP:
+				if((len >= 2) && !m_serialdata[5]){
+					qDebug() << "AMBE3000 Rate set";
+					emit connected(true);
+				}
+				else{
+					qDebug() << "ERROR: AMBE3000 Rate not set";
+					emit connected(false);
+				}
+				break;
+			default:
+				break;
+			}
+		}
+
+		for(int i = 0; i < len + 4; ++i){
 			m_serialdata.dequeue();
 		}
-		while(m_serialdata.size() && m_serialdata[0] != AMBE3000_START_BYTE);
+		while(!m_serialdata.isEmpty() && ((uint8_t)m_serialdata[0] != AMBE3000_START_BYTE)){
+			m_serialdata.dequeue();
+		}
 	}
 
 	if( (m_serialdata.size() >= (6 + packet_size)) &&
-		(m_serialdata[0] == AMBE3000_START_BYTE) &&
+		((uint8_t)m_serialdata[0] == AMBE3000_START_BYTE) &&
 		(m_serialdata[3] == AMBE3000_TYPE_CHANNEL)
 		)
 	{
@@ -392,24 +548,28 @@ void SerialAMBE::process_serial_3000()
 
 bool SerialAMBE::get_ambe(uint8_t *ambe)
 {
+	if(m_description == "DV Dongle"){
+		return get_ambe_2020(ambe);
+	}
+
 	bool r = false;
 	if(m_serialdata.isEmpty()){
 		return r;
 	}
 
 	if( (m_serialdata.size() > 3) &&
-		(m_serialdata[0] == AMBE3000_START_BYTE) &&
+		((uint8_t)m_serialdata[0] == AMBE3000_START_BYTE) &&
 		(m_serialdata[3] != AMBE3000_TYPE_CHANNEL)
 		)
 	{
 		do {
 			m_serialdata.dequeue();
 		}
-		while(m_serialdata.size() && m_serialdata[0] != AMBE3000_START_BYTE);
+		while(m_serialdata.size() && ((uint8_t)m_serialdata[0] != AMBE3000_START_BYTE));
 	}
 
 	if( (m_serialdata.size() >= (6 + packet_size)) &&
-		(m_serialdata[0] == AMBE3000_START_BYTE) &&
+		((uint8_t)m_serialdata[0] == AMBE3000_START_BYTE) &&
 		(m_serialdata[3] == AMBE3000_TYPE_CHANNEL)
 		)
 	{
@@ -426,35 +586,16 @@ bool SerialAMBE::get_ambe(uint8_t *ambe)
 
 bool SerialAMBE::get_audio(int16_t *audio)
 {
+	if(m_description == "DV Dongle"){
+		return get_audio_2020(audio);
+	}
+
 	bool r = false;
 	if(m_serialdata.isEmpty()){
 		return r;
 	}
 	uint8_t header[] = {AMBE3000_START_BYTE, 0x01, 0x42, AMBE3000_TYPE_SPEECH, 0x00, 0xA0};
-/*
-	if( (m_serialdata.size() > 3) &&
-		(m_serialdata[0] == 0x61) &&
-		(m_serialdata[3] != 0x02)
-		)
-	{
-		do {
-			m_serialdata.dequeue();
-		}
-		while(m_serialdata.size() && m_serialdata[0] != 0x61);
-	}
 
-	//qDebug() << "get_audio() m_serialdata.size() == " << m_serialdata.size();
-
-	fprintf(stderr, "AMBEHW %d:%d:", m_serialdata.size(), m_serialdata.size());
-	for(int i = 0; i < m_serialdata.size(); ++i){
-		//if((d.data()[i] == 0x61) && (data.data()[i+1] == 0x01) && (data.data()[i+2] == 0x42) && (data.data()[i+3] == 0x02)){
-		//	i+= 6;
-		//}
-		fprintf(stderr, "%02x ", (unsigned char)m_serialdata[i]);
-	}
-	fprintf(stderr, "\n");
-	fflush(stderr);
-*/
 	if(m_serialdata.size() >= 326){
 		if ( ((uint8_t)m_serialdata[0] == header[0]) &&
 			 ((uint8_t)m_serialdata[1] == header[1]) &&
@@ -462,16 +603,16 @@ bool SerialAMBE::get_audio(int16_t *audio)
 			 ((uint8_t)m_serialdata[3] == header[3]) &&
 			 ((uint8_t)m_serialdata[4] == header[4]) &&
 			 ((uint8_t)m_serialdata[5] == header[5])){
-			m_serialdata.dequeue();
-			m_serialdata.dequeue();
-			m_serialdata.dequeue();
-			m_serialdata.dequeue();
-			m_serialdata.dequeue();
-			m_serialdata.dequeue();
+			for(int i = 0; i < 6; ++i){
+				m_serialdata.dequeue();
+			}
 			for(int i = 0; i < 160; i++){
-				//Byte swap BE to LE
-				audio[i] =  ((m_serialdata.dequeue() << 8) & 0xff00) | (m_serialdata.dequeue() & 0xff);
-				audio[i] = (qreal)audio[i] * m_decode_gain;
+				// Samples arrive big-endian. Dequeue into named temporaries: the two
+				// operands of | are unsequenced, so the old one-liner could swap bytes.
+				const uint8_t hi = (uint8_t)m_serialdata.dequeue();
+				const uint8_t lo = (uint8_t)m_serialdata.dequeue();
+				const int16_t s = (int16_t)((hi << 8) | lo);
+				audio[i] = clamp_pcm((qreal)s * m_decode_gain);
 			}
 			r = true;
 		}

@@ -108,6 +108,26 @@ ApplicationWindow {
     property var replayEngineRef: (typeof replayEngine !== "undefined") ? replayEngine : null
     property var replayPlayerRef: (typeof replayPlayer !== "undefined") ? replayPlayer : null
 
+    // Helpers shared by Main, Simple and QSO pages (previously copied into each page).
+    readonly property var _smsThreads: smsManagerRef ? (smsManagerRef.threads || []) : []
+    function unreadFrom(dmrId) {
+        if (!(dmrId > 0)) return 0
+        var key = "p:" + dmrId
+        for (var i = 0; i < window._smsThreads.length; i++) {
+            var th = window._smsThreads[i]
+            if (th && th.threadKey === key) return parseInt(th.unreadCount || "0") || 0
+        }
+        return 0
+    }
+    function playHeardReplay(entry) {
+        if (!window.replayPlayerRef || !entry || !entry.latestClipId) return
+        var who = entry.callsign !== "" ? entry.callsign : qsTr("ID %1").arg(entry.dmrID || 0)
+        var tm = String(entry.latestClipTime || "")
+        var when = tm.length >= 16 ? tm.substring(11, 16) : ""
+        var label = (entry.latestClipKind === "tx" ? qsTr("My TX") + " · " : "") + who + (when !== "" ? " · " + when : "")
+        window.replayPlayerRef.play(entry.latestClipId, label)
+    }
+
     // Realtime QSO logging (legacy parity) - driven by VUIDUpdater replies
     property int _pendingLogDmr: 0
     property int _pendingLogTgid: 0
@@ -208,7 +228,10 @@ ApplicationWindow {
 
     function requestNavigate(key) {
         if (pageKeys.indexOf(key) < 0 || key === "simple") return
-        if (window.currentPageItem && typeof window.currentPageItem.pauseForNavigation === "function")
+        // Re-selecting the page already on screen must not pause it: its visibility never
+        // changes, so onVisibleChanged would never resume it (Scan stopped updating).
+        if (key !== window.currentPage && window.currentPageItem &&
+                typeof window.currentPageItem.pauseForNavigation === "function")
             window.currentPageItem.pauseForNavigation()
         if (!navDocked && navDrawer.opened) {
             window.pendingNav = key
@@ -495,7 +518,7 @@ ApplicationWindow {
         property string ambestatus: ""
         property string mmdvmstatus: ""
 
-        // Dynamic labels
+        // Dynamic labels (read by index as appState["label" + n] on the main page)
         property string label1: ""
         property string label2: ""
         property string label3: ""
@@ -560,11 +583,6 @@ ApplicationWindow {
         property string modemM17CAN: "0"
 
         // UI-only
-        property string lastHeard1: ""
-        property string lastHeard2: ""
-        property string lastHeard3: ""
-        property string lastHeard4: ""
-        property string lastHeard5: ""
         property var lastHeardEntries: []
         property string fetchedFirstName: ""
         property string fetchedCountry: ""
@@ -602,7 +620,7 @@ ApplicationWindow {
         property bool transcriptionDownloading: false
         property real transcriptionDownloadProgress: 0.0
         property var transcriptionActiveDownloads: []
-        property string transcriptionStatus: "Off"
+        property string transcriptionStatus: qsTr("Off")
         property string currentTranscript: ""
         property string transcriptCallsign: ""
         property bool transcriptActiveTurn: false
@@ -659,12 +677,6 @@ ApplicationWindow {
     }
 
     function _setLastHeardFromArray(arr) {
-        appState.lastHeard1 = (arr && arr.length > 0) ? _fmtLastHeard(arr[0]) : ""
-        appState.lastHeard2 = (arr && arr.length > 1) ? _fmtLastHeard(arr[1]) : ""
-        appState.lastHeard3 = (arr && arr.length > 2) ? _fmtLastHeard(arr[2]) : ""
-        appState.lastHeard4 = (arr && arr.length > 3) ? _fmtLastHeard(arr[3]) : ""
-        appState.lastHeard5 = (arr && arr.length > 4) ? _fmtLastHeard(arr[4]) : ""
-
         var structured = []
         if (arr && arr.length !== undefined) {
             var lim = Math.min(arr.length, 5)

@@ -15,6 +15,10 @@ import android.provider.Settings;
 
 import androidx.core.content.FileProvider;
 
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
 import java.io.File;
 import java.util.HashSet;
 import java.util.Set;
@@ -122,25 +126,103 @@ public final class PlatformBridge {
             }
         }
         Set<String> next = new HashSet<String>();
+        JSONArray stored = new JSONArray();
         int count = ids == null ? 0 : ids.length;
         long now = System.currentTimeMillis();
         for (int i = 0; i < count; ++i) {
             if (whenMs[i] <= now + 1500L) {
                 continue;
             }
-            PendingIntent pi = alarmIntent(context, ids[i], netIds[i], titles[i], bodies[i], whenMs[i], PendingIntent.FLAG_UPDATE_CURRENT);
-            try {
-                if (Build.VERSION.SDK_INT >= 31 && !am.canScheduleExactAlarms()) {
-                    am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, whenMs[i], pi);
-                } else {
-                    am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, whenMs[i], pi);
-                }
-            } catch (SecurityException ex) {
-                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, whenMs[i], pi);
-            }
+            scheduleOne(context, am, ids[i], netIds[i], titles[i], bodies[i], whenMs[i]);
             next.add(ids[i]);
+            try {
+                JSONObject o = new JSONObject();
+                o.put("id", ids[i]);
+                o.put("netId", netIds[i]);
+                o.put("title", titles[i]);
+                o.put("body", bodies[i]);
+                o.put("when", whenMs[i]);
+                stored.put(o);
+            } catch (JSONException ignored) {
+            }
         }
-        prefs.edit().putStringSet("alert_ids", next).apply();
+        // Keep the whole schedule (not just ids) so BootReceiver can re-arm it after a
+        // reboot or app update without waiting for the Qt side to start.
+        prefs.edit()
+                .putStringSet("alert_ids", next)
+                .putString("alert_schedule", stored.toString())
+                .apply();
+    }
+
+    public static void rescheduleStoredAlerts(Context context) {
+        SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        String json = prefs.getString("alert_schedule", null);
+        if (json == null || json.isEmpty()) {
+            return;
+        }
+        AlarmManager am = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
+        long now = System.currentTimeMillis();
+        Set<String> next = new HashSet<String>();
+        JSONArray kept = new JSONArray();
+        try {
+            JSONArray arr = new JSONArray(json);
+            for (int i = 0; i < arr.length(); ++i) {
+                JSONObject o = arr.optJSONObject(i);
+                if (o == null) {
+                    continue;
+                }
+                long when = o.optLong("when", 0L);
+                String id = o.optString("id", "");
+                if (id.isEmpty() || when <= now + 1500L) {
+                    continue;
+                }
+                scheduleOne(context, am, id, o.optString("netId", ""), o.optString("title", ""),
+                        o.optString("body", ""), when);
+                next.add(id);
+                kept.put(o);
+            }
+        } catch (JSONException ex) {
+            return;
+        }
+        prefs.edit()
+                .putStringSet("alert_ids", next)
+                .putString("alert_schedule", kept.toString())
+                .apply();
+    }
+
+    private static void scheduleOne(Context context, AlarmManager am, String id, String netId, String title, String body, long whenMs) {
+        PendingIntent pi = alarmIntent(context, id, netId, title, body, whenMs, PendingIntent.FLAG_UPDATE_CURRENT);
+        try {
+            if (Build.VERSION.SDK_INT >= 31 && !am.canScheduleExactAlarms()) {
+                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, whenMs, pi);
+            } else {
+                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, whenMs, pi);
+            }
+        } catch (SecurityException ex) {
+            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, whenMs, pi);
+        }
+    }
+
+    public static boolean canScheduleExactAlarms(Context context) {
+        if (Build.VERSION.SDK_INT < 31) {
+            return true;
+        }
+        AlarmManager am = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
+        return am.canScheduleExactAlarms();
+    }
+
+    /** Opens the system "Alarms & reminders" page so the user can allow exact alarms. */
+    public static void openExactAlarmSettings(Context context) {
+        if (Build.VERSION.SDK_INT < 31) {
+            return;
+        }
+        Intent intent = new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM);
+        intent.setData(Uri.parse("package:" + context.getPackageName()));
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            context.startActivity(intent);
+        } catch (RuntimeException ignored) {
+        }
     }
 
     private static boolean dispatchTap(String kind, String id) {

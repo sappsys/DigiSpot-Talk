@@ -4,9 +4,31 @@ Android letter releases of DroidStar. Upstream notes stay with VU3LVO: [vu3lvo.c
 
 Android and Windows share the same product letter for this line (`0.45.07a`, then `b`, and so on). A letter is assigned only when that build is updated on the public repo. A new upstream version starts again at `a`. Further public builds of the same upstream version use the next letter. The package code is the upstream number times 100, plus the letter index (`a` is 1). Shared features added on either platform are brought across to the other before the next letter ships, unless a note here marks them as platform-only.
 
-## Unreleased
+## 0.45.07d
 
-Not on the public repo yet. These notes move under the next letter when that update is published. Local builds already report **0.45.07d**, matching Windows.
+Package code 450704. Tracks upstream 0.45.07. Shared letter with Windows.
+
+- Scan search: a leading `^` matches talkgroup IDs by prefix only (e.g. `^235` finds TGs that start with 235), not names or callsigns. Favourites search now also matches talker alias, like the Live tab.
+- Security: saved BrandMeister / TGIF / AllStar passwords are now stored encrypted by the operating system and are never written to the debug log. Your saved BrandMeister / TGIF password is only sent to official BrandMeister and TGIF masters; other hosts use the password from their own host entry.
+- Security: every mode now ignores network packets that don't come from the server you connected to. DMR can no longer be switched to Rewind or redirected by a stray packet.
+- AllStar (IAX): nodes that only offer plain-text passwords are refused (MD5 login is unchanged).
+- Connecting: YSF, D-STAR, P25, NXDN and M17 now retry the connection, report DNS failures and "Connection timed out" instead of hanging on Connecting, and notice when a reflector stops answering.
+- DMR: a single lost packet during login no longer shows as a wrong password; the login is retried.
+- RX audio: when a second station keys up right after the first, the start of their over is no longer clipped, and QSO Replay / captions split at the right place.
+- QSO Replay: seeking now works.
+- Speech-to-text models are downloaded from fixed versions and checked against SHA-256 before use.
+- Fixes for crashes and memory leaks with USB AMBE vocoders and MMDVM modems, M17 with long callsigns, and on exit. Fixed a check that stopped DV Dongle (AMBE2020) audio from ever being decoded. M17 error correction is improved at the start of each frame.
+- Settings restore only imports known settings and shows how many entries it skipped; exports warn that they contain passwords. A corrupt QSO log or nets file is set aside instead of being wiped.
+- Scan: re-selecting Scan no longer freezes the live list, and a tap always tunes the talkgroup you pressed. A notice shows when results are capped at 40.
+- Accessibility: Scan and Home buttons now have screen-reader labels and larger touch targets.
+- Changing the audio input or output device now takes effect without reconnecting.
+- Android: built with Qt 6.11.3 and targets Android 16 (API 36). Native libraries are 16 KB page aligned, so the app runs on Android 15+ devices that use 16 KB memory pages.
+- Android: bundled OpenSSL updated to 3.5.10 LTS (3.1 no longer receives security fixes).
+- Android: in-app updates are verified against the release's SHA-256 before installing, and the update check no longer accepts invalid certificates.
+- Android: background transmit audio now works on Android 12 and 13 (the radio service now declares microphone use).
+- Android: passwords, QSO recordings and speech models are excluded from cloud backup and device transfer.
+- Android: net reminders are re-armed after a reboot, and the Nets page asks for the "Alarms & reminders" permission when Android has turned it off.
+- Android: USB serial permission requests can no longer be spoofed by other apps.
 
 ## 0.45.07c
 

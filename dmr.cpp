@@ -111,7 +111,9 @@ DMR::DMR() :
     m_odtpRxSrcId(0),
     m_odtpRxDstId(0),
     m_odtpRxIsPrivate(false),
-    m_odtpRxFrameCnt(0)
+    m_odtpRxFrameCnt(0),
+    m_hbLoginRestarts(0),
+    m_foreignDatagrams(0)
 {
     m_mode = "DMR";
     m_modeinfo.cc = 1;
@@ -1102,6 +1104,10 @@ void DMR::process_odtp_udp(const QByteArray &buf)
         return;
 
     case REWIND_TYPE_REDIRECTION: {
+        if (m_modeinfo.status != CONNECTED_RW) {
+            emit update_log("DMR (ODTP): ignoring redirection received before authentication.");
+            return;
+        }
         if (payloadLen >= 8U) {
             const uint16_t family = readLE16(payload);
             const uint16_t redirPort = readLE16(payload + 2U);
@@ -1351,6 +1357,17 @@ void DMR::process_udp()
         return;
     }
 
+    // Only accept datagrams from the master we resolved and are talking to. The socket is
+    // unconnected, so without this any host could inject NAK/CLOSE/redirect/voice frames.
+    if (!sender.isEqual(m_address, QHostAddress::TolerantConversion) ||
+        senderPort != static_cast<quint16>(m_modeinfo.port)) {
+        if ((m_foreignDatagrams++ % 100U) == 0U) {
+            emit update_log(QString("DMR: ignoring datagram from unexpected source %1:%2")
+                            .arg(sender.toString()).arg(senderPort));
+        }
+        return;
+    }
+
     if(m_debug){
         QDebug debug = qDebug();
         debug.noquote();
@@ -1363,8 +1380,11 @@ void DMR::process_udp()
 
     if ((buf.size() >= static_cast<int>(REWIND_HEADER_LENGTH)) &&
         (::memcmp(buf.constData(), REWIND_PROTOCOL_SIGN, REWIND_SIGN_LENGTH) == 0)) {
-        m_odtp = true;
-        process_odtp_udp(buf);
+        // Rewind/ODTP traffic is only meaningful when ODTP was chosen for this session.
+        // Never let a datagram switch a Homebrew session into ODTP.
+        if (m_odtp) {
+            process_odtp_udp(buf);
+        }
         return;
     }
 
@@ -1384,7 +1404,13 @@ void DMR::process_udp()
             out.append((m_essid >> 0) & 0xff);
             m_udp->writeDatagram(out, m_address, m_modeinfo.port);
             return;
-        } else if (m_isTgif && !m_tgifTriedDefaultPass && m_password != QStringLiteral("passw0rd")) {
+        } else if (m_modeinfo.status == CONNECTING) {
+            // NAK to RPTL: the master refused the login request itself (ID in use, not allowed,
+            // or a stale session). This is not a password problem.
+            emit update_log("DMR: master refused the login request (NAK). The DMR ID/ESSID may be in use or not permitted.");
+            m_modeinfo.status = DISCONNECTED;
+        } else if (m_modeinfo.status == DMR_AUTH && m_isTgif && !m_tgifTriedDefaultPass &&
+                   m_password != QStringLiteral("passw0rd")) {
             // If user configured a custom TGIF password in Settings, but their TGIF account has not enabled
             // Hotspot Security (so TGIF expects the default "passw0rd"), automatically retry once with "passw0rd".
             m_tgifTriedDefaultPass = true;
@@ -1404,14 +1430,17 @@ void DMR::process_udp()
             return;
         } else {
             // NAK during login/config typically indicates auth/config rejection.
-            if (m_password.isEmpty()) {
+            if (m_modeinfo.status == DMR_CONF) {
+                emit update_log("DMR: configuration rejected (NAK). Check the DMR profile fields (callsign, location, options).");
+            } else if (m_password.isEmpty()) {
                 emit update_log("DMR: login rejected (NAK). Password is empty.");
             } else if (m_isTgif) {
                 emit update_log("DMR (TGIF): login rejected (NAK). Check your TGIF Hotspot Security password in Settings.");
             } else {
                 emit update_log("DMR: login/config rejected (NAK). Check password and DMR profile fields.");
             }
-            if (m_modeinfo.status == CONNECTING || m_modeinfo.status == DMR_AUTH) {
+            // Only a NAK answering our RPTK (status DMR_AUTH) means the password was wrong.
+            if (m_modeinfo.status == DMR_AUTH) {
                 emit auth_rejected();
             }
             m_modeinfo.status = DISCONNECTED;
@@ -1483,6 +1512,7 @@ void DMR::process_udp()
             out.append(buffer, 302);
             break;
         case DMR_CONF:
+            m_hbLoginRestarts = 0;
             setup_connection();
             if(m_options.size()){
                 out.clear();
@@ -1802,6 +1832,8 @@ void DMR::hostname_lookup(QHostInfo i)
 {
     if (!i.addresses().isEmpty()) {
         m_address = i.addresses().first();
+        m_hbLoginRestarts = 0;
+        m_foreignDatagrams = 0;
         m_udp = new QUdpSocket(this);
         connect(m_udp, SIGNAL(readyRead()), this, SLOT(process_udp()));
 
@@ -1887,6 +1919,21 @@ void DMR::send_ping()
     }
 
     QByteArray out;
+    if (m_modeinfo.status == DMR_AUTH || m_modeinfo.status == DMR_CONF) {
+        // RPTK/RPTC or its RPTACK was lost. Sending RPTPING now would make the master NAK,
+        // which used to be reported as a wrong password. Restart the login from RPTL instead.
+        if (++m_hbLoginRestarts > 3) {
+            emit update_log("DMR: login timed out (no reply from master).");
+            if (m_ping_timer) {
+                m_ping_timer->stop();
+            }
+            m_modeinfo.status = DISCONNECTED;
+            emit update(m_modeinfo);
+            return;
+        }
+        emit update_log("DMR: no reply during login, restarting login...");
+        m_modeinfo.status = CONNECTING;
+    }
     if (m_modeinfo.status == CONNECTING) {
         // Retry RPTL if initial login UDP packet was dropped
         out.append('R');
@@ -1978,6 +2025,11 @@ void DMR::process_modem_data(QByteArray d)
 {
     QByteArray txdata;
     uint8_t lcData[12U];
+
+    // Frame layout: [0..3] MMDVM header/flags, [4..36] 33-byte DMR burst.
+    if (!m_udp || d.size() < 37) {
+        return;
+    }
 
     uint8_t *p_frame = (uint8_t *)(d.data());
     m_dataType = p_frame[3U] & 0x0f;

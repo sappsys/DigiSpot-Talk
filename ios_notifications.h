@@ -46,6 +46,10 @@ void ios_notifications_set_sms_tap_callback(DSSmsNotificationTapCallback tapCb);
 void ios_notifications_post_sms_alert(const QString &threadId,
                                       const QString &title,
                                       const QString &body);
+// Android 12+: exact alarms need the user's "Alarms & reminders" permission (denied by
+// default on Android 14+). Elsewhere these report true / do nothing.
+bool ios_notifications_can_schedule_exact_alarms();
+void ios_notifications_open_exact_alarm_settings();
 void ios_keyboard_observer_init(DSKeyboardHeightCallback cb);
 void ios_set_chat_keyboard_mode(bool active);
 

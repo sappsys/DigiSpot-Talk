@@ -138,14 +138,7 @@ Page {
         function onStorageChanged() { page.replayRevision++ }
         function onReplayEnabledChanged() { page.replayRevision++ }
     }
-    function playHeardReplay(entry) {
-        if (!page.replayPlayer || !entry || !entry.latestClipId) return
-        var who = entry.callsign !== "" ? entry.callsign : qsTr("ID %1").arg(entry.dmrID || 0)
-        var tm = String(entry.latestClipTime || "")
-        var when = tm.length >= 16 ? tm.substring(11, 16) : ""
-        var label = (entry.latestClipKind === "tx" ? qsTr("My TX") + " · " : "") + who + (when !== "" ? " · " + when : "")
-        page.replayPlayer.play(entry.latestClipId, label)
-    }
+    function playHeardReplay(entry) { if (page.app) page.app.playHeardReplay(entry) }
 
     RecentTgSheet {
         id: tgSheet
@@ -193,10 +186,13 @@ Page {
     }
 
     component Caption: Label {
+        // Inline components can't see the page's ids, so carry a Tokens instance instead
+        // of a hard-coded copy of textMuted that could drift from the theme.
+        Tokens { id: captionTokens }
         font.pixelSize: 11
         font.letterSpacing: 0.6
         font.capitalization: Font.AllUppercase
-        color: "#9CA3AF"  // Tokens.textMuted (inline components can't see the page's ids)
+        color: captionTokens.textMuted
     }
 
     Flickable {
@@ -908,6 +904,7 @@ Page {
                                 readonly property bool replayPlaying: replayCurrent && page.replayPlayer.playing
                                 readonly property bool onAir: page.rxActive && page.rxId > 0 && page.rxId === heardId
                                 readonly property bool canMessage: heardId > 0 && heardId !== parseInt(appState.dmrid || "0")
+                                readonly property int unread: page.app ? page.app.unreadFrom(heardId) : 0
                                 Layout.fillWidth: true
                                 // Fixed height: rows never relayout while voice packets stream in
                                 implicitHeight: 52
@@ -967,9 +964,13 @@ Page {
                                         implicitWidth: 38
                                         implicitHeight: 38
                                         glyphSize: 15
-                                        glyph: ""
-                                        tone: t.textMuted
-                                        accessibleName: qsTr("Message %1").arg(heard.modelData.callsign || heard.heardId)
+                                        // Same unread treatment as the Main and QSO heard rows
+                                        glyph: heard.unread > 0 ? "\uf0e0" : "\uf003"
+                                        tone: heard.unread > 0 ? t.accent : t.textMuted
+                                        badge: heard.unread
+                                        accessibleName: heard.unread > 0
+                                                        ? qsTr("Message %1, %2 unread").arg(heard.modelData.callsign || heard.heardId).arg(heard.unread)
+                                                        : qsTr("Message %1").arg(heard.modelData.callsign || heard.heardId)
                                         onClicked: if (page.app) page.app.openMessageTo(heard.heardId, heard.modelData.callsign, false)
                                     }
                                 }

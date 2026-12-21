@@ -63,3 +63,12 @@ void ios_keyboard_observer_init(DSKeyboardHeightCallback cb)
 void ios_set_chat_keyboard_mode(bool)
 {
 }
+
+bool ios_notifications_can_schedule_exact_alarms()
+{
+    return true;
+}
+
+void ios_notifications_open_exact_alarm_settings()
+{
+}

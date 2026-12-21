@@ -33,6 +33,7 @@
 #include <QStandardPaths>
 #include <QThread>
 #include <QThreadPool>
+#include <QCoreApplication>
 #include <QDebug>
 #include <algorithm>
 #include <chrono>
@@ -93,10 +94,37 @@ struct BundledGtcrnState {
     }
 };
 
+void releaseGtcrnAtAppExit();
+
 BundledGtcrnState &gtcrnState()
 {
     static BundledGtcrnState s_state;
+    static const bool s_postRoutineAdded = []() {
+        // Runs while QCoreApplication is being destroyed, before static destructors: the global
+        // thread pool still exists, so warm-up / sidechain jobs can be waited for before the
+        // model is freed (the static destructor alone could free it under a running job).
+        qAddPostRoutine(releaseGtcrnAtAppExit);
+        return true;
+    }();
+    (void)s_postRoutineAdded;
     return s_state;
+}
+
+void releaseGtcrnAtAppExit()
+{
+    BundledGtcrnState &s = gtcrnState();
+    if (!QThreadPool::globalInstance()->waitForDone(3000)) {
+        // A job is still running: leak the model rather than free it underneath that job.
+        s.txDenoiser = nullptr;
+        return;
+    }
+    QMutexLocker lock(&s.mutex);
+    QMutexLocker callLock(&s.txCallMutex);
+    s.ready.store(false, std::memory_order_release);
+    if (s.txDenoiser) {
+        SherpaOnnxDestroyOnlineSpeechDenoiser(s.txDenoiser);
+        s.txDenoiser = nullptr;
+    }
 }
 
 QString extractBundledGtcrnModel()
@@ -221,13 +249,13 @@ AudioEnhancer::~AudioEnhancer()
 void AudioEnhancer::waitForNeuralWorker()
 {
     // The worker exits as soon as it sees no pending frame (or shutdown); it never blocks for long.
+    // Destructor only: the pool job captures `this`, so it must have finished before we go.
     {
         QMutexLocker lock(&m_neuralJobMutex);
-        m_neuralPendingValid = false;
-        m_neuralPendingFrame.clear();
+        m_neuralPending.clear();
     }
     while (m_neuralWorkerBusy.load(std::memory_order_acquire)) {
-        QThread::yieldCurrentThread();
+        QThread::msleep(1);
     }
 }
 
@@ -404,15 +432,28 @@ void AudioEnhancer::reset()
     m_txDeHissState = 0.0f;
     m_txHangCounter = 0;
 
-    waitForNeuralWorker();
+    // Called at every PTT from the mode thread: never wait for an in-flight inference here (that
+    // busy-yielded the mode thread for a whole GTCRN run). Drop queued frames, bump the generation
+    // so a result still being computed is discarded, and let the worker reset the model state
+    // before it runs its next frame.
+    {
+        QMutexLocker lock(&m_neuralJobMutex);
+        m_neuralPending.clear();
+        m_neuralGeneration.fetch_add(1, std::memory_order_acq_rel);
+        m_neuralResetPending.store(true, std::memory_order_release);
+    }
     m_neuralConfLatest.store(-1.0f, std::memory_order_relaxed);
-    m_gtcrnRing.fill(0.0f);
-    m_gtcrnWritePos = 0;
-    m_gtcrnReadPos = 0;
+    m_gtcrnThrottled.store(false, std::memory_order_relaxed);
+}
+
+void AudioEnhancer::applyPendingNeuralReset()
+{
+    // Worker thread only (or with no worker running): owns m_gtcrnPrimed / m_gtcrnSlowFrames.
+    if (!m_neuralResetPending.exchange(false, std::memory_order_acq_rel)) {
+        return;
+    }
     m_gtcrnPrimed = false;
     m_gtcrnSlowFrames = 0;
-    m_gtcrnThrottled.store(false, std::memory_order_relaxed);
-
 #if DS_ENHANCER_HAS_SHERPA
     BundledGtcrnState &st = gtcrnState();
     if (m_role == RoleTx && st.ready.load(std::memory_order_acquire) && st.txDenoiser) {
@@ -782,90 +823,6 @@ size_t AudioEnhancer::processRxUpscale8kTo16k(const int16_t *pcm8k, size_t count
     return n16;
 }
 
-bool AudioEnhancer::runTxNeuralDenoiser16k(float *samples16k, size_t count16k)
-{
-#if DS_ENHANCER_HAS_SHERPA
-    if (m_role != RoleTx || m_gtcrnThrottled || count16k == 0) {
-        return false;
-    }
-    BundledGtcrnState &st = gtcrnState();
-    if (!st.ready.load(std::memory_order_acquire) || !st.txDenoiser) {
-        return false;
-    }
-
-    std::array<float, 640> normIn{};
-    const size_t n = std::min<size_t>(count16k, normIn.size());
-    for (size_t i = 0; i < n; ++i) {
-        normIn[i] = std::clamp(samples16k[i] * (1.0f / 32768.0f), -1.0f, 1.0f);
-    }
-
-    if (!m_gtcrnPrimed) {
-        m_gtcrnWritePos = 0;
-        m_gtcrnReadPos = 0;
-        // Pre-warm GTCRN internal STFT window with 256 zero samples and prime ring with 320 samples
-        // so the 320-vs-256 hop cycle never underflows on any frame.
-        std::array<float, 256> zeroWarm{};
-        {
-            QMutexLocker lock(&st.txCallMutex);
-            const SherpaOnnxDenoisedAudio *warmOut =
-                SherpaOnnxOnlineSpeechDenoiserRun(st.txDenoiser, zeroWarm.data(), 256, 16000);
-            if (warmOut) {
-                SherpaOnnxDestroyDenoisedAudio(warmOut);
-            }
-        }
-        for (size_t i = 0; i < 320; ++i) {
-            m_gtcrnRing[m_gtcrnWritePos & kGtcrnRingMask] = 0.0f;
-            ++m_gtcrnWritePos;
-        }
-        m_gtcrnPrimed = true;
-    }
-
-    const auto t0 = std::chrono::steady_clock::now();
-    const SherpaOnnxDenoisedAudio *denoised = nullptr;
-    {
-        QMutexLocker lock(&st.txCallMutex);
-        denoised = SherpaOnnxOnlineSpeechDenoiserRun(st.txDenoiser, normIn.data(), static_cast<int32_t>(n), 16000);
-    }
-    const auto t1 = std::chrono::steady_clock::now();
-    const auto elapsedUs = std::chrono::duration_cast<std::chrono::microseconds>(t1 - t0).count();
-
-    if (elapsedUs > 16000) {
-        if (++m_gtcrnSlowFrames >= 5) {
-            m_gtcrnThrottled = true;
-        }
-    } else {
-        m_gtcrnSlowFrames = 0;
-    }
-
-    if (denoised) {
-        if (denoised->samples && denoised->n > 0) {
-            for (int32_t i = 0; i < denoised->n; ++i) {
-                if ((m_gtcrnWritePos - m_gtcrnReadPos) < kGtcrnRingCap) {
-                    m_gtcrnRing[m_gtcrnWritePos & kGtcrnRingMask] = denoised->samples[i] * 32768.0f;
-                    ++m_gtcrnWritePos;
-                }
-            }
-        }
-        SherpaOnnxDestroyDenoisedAudio(denoised);
-    }
-
-    if ((m_gtcrnWritePos - m_gtcrnReadPos) < n) {
-        return false;
-    }
-
-    // 100% phase-coherent output (never mix delayed clean with undelayed dry!)
-    for (size_t i = 0; i < n; ++i) {
-        samples16k[i] = m_gtcrnRing[m_gtcrnReadPos & kGtcrnRingMask];
-        ++m_gtcrnReadPos;
-    }
-    return true;
-#else
-    (void)samples16k;
-    (void)count16k;
-    return false;
-#endif
-}
-
 float AudioEnhancer::measureTxNeuralSpeechConfidence16k(const float *samples16k, size_t count16k, float rawRms)
 {
 #if DS_ENHANCER_HAS_SHERPA
@@ -881,9 +838,16 @@ float AudioEnhancer::measureTxNeuralSpeechConfidence16k(const float *samples16k,
     // most recent result. Never blocks on the model.
     {
         QMutexLocker lock(&m_neuralJobMutex);
-        m_neuralPendingFrame.assign(samples16k, samples16k + std::min<size_t>(count16k, 640));
-        m_neuralPendingRms = rawRms;
-        m_neuralPendingValid = true;
+        // The GTCRN denoiser is a streaming model: feed it contiguous frames. If the worker falls
+        // behind, drop the backlog and reset its state rather than feeding it audio with gaps.
+        if (m_neuralPending.size() >= kNeuralMaxPendingFrames) {
+            m_neuralPending.clear();
+            m_neuralResetPending.store(true, std::memory_order_release);
+        }
+        NeuralFrame f;
+        f.samples.assign(samples16k, samples16k + std::min<size_t>(count16k, 640));
+        f.rms = rawRms;
+        m_neuralPending.push_back(std::move(f));
         bool expected = false;
         if (m_neuralWorkerBusy.compare_exchange_strong(expected, true)) {
             QThreadPool::globalInstance()->start([this]() { neuralSidechainWorker(); });
@@ -901,20 +865,24 @@ float AudioEnhancer::measureTxNeuralSpeechConfidence16k(const float *samples16k,
 void AudioEnhancer::neuralSidechainWorker()
 {
     for (;;) {
-        std::vector<float> frame;
-        float rms = 0.0f;
+        NeuralFrame frame;
+        uint32_t gen = 0;
         {
             QMutexLocker lock(&m_neuralJobMutex);
-            if (!m_neuralPendingValid || m_neuralShutdown.load(std::memory_order_relaxed)) {
+            if (m_neuralPending.empty() || m_neuralShutdown.load(std::memory_order_relaxed)) {
                 m_neuralWorkerBusy.store(false, std::memory_order_release);
                 return;
             }
-            frame.swap(m_neuralPendingFrame);
-            rms = m_neuralPendingRms;
-            m_neuralPendingValid = false;
+            frame = std::move(m_neuralPending.front());
+            m_neuralPending.erase(m_neuralPending.begin());
+            gen = m_neuralGeneration.load(std::memory_order_acquire);
         }
-        const float conf = runTxNeuralConfidenceSync(frame.data(), frame.size(), rms);
-        m_neuralConfLatest.store(conf, std::memory_order_relaxed);
+        applyPendingNeuralReset();
+        const float conf = runTxNeuralConfidenceSync(frame.samples.data(), frame.samples.size(), frame.rms);
+        // A reset() while this frame was running means it belongs to the previous over.
+        if (gen == m_neuralGeneration.load(std::memory_order_acquire)) {
+            m_neuralConfLatest.store(conf, std::memory_order_relaxed);
+        }
     }
 }
 

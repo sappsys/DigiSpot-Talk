@@ -65,6 +65,10 @@ void P25::process_udp()
 
 	buf.resize(m_udp->pendingDatagramSize());
 	m_udp->readDatagram(buf.data(), buf.size(), &sender, &senderPort);
+	if(!is_from_peer(sender, senderPort)){
+		return; // not our reflector: never let a third party drive state or inject audio
+	}
+	link_rx_ok();
 
     if(m_debug){
         QDebug debug = qDebug();
@@ -78,6 +82,7 @@ void P25::process_udp()
 	if(buf.size() == 11){
 		if(m_modeinfo.status == CONNECTING){
 			m_modeinfo.status = CONNECTED_RW;
+			link_stop_retry();
 			m_dstid = (m_txdstid > 0U) ? static_cast<int>(m_txdstid) : m_refname.toInt();
 			m_txtimer = new QTimer(this);
 			m_txtimer->setTimerType(Qt::PreciseTimer);
@@ -139,11 +144,12 @@ void P25::process_udp()
 			offset = 5U;
 			break;
 		case 0x65U:
-			m_modeinfo.dstid = (uint32_t)((buf.data()[1] << 16) | ((buf.data()[2] << 8) & 0xff00) | (buf.data()[3] & 0xff));
+			// uint8_t casts: a signed char shifted left sign-extended IDs >= 0x800000 to 0xFFxxxxxx.
+			m_modeinfo.dstid = ((uint32_t)(uint8_t)buf.data()[1] << 16) | ((uint32_t)(uint8_t)buf.data()[2] << 8) | (uint8_t)buf.data()[3];
 			offset = 5U;
 			break;
 		case 0x66U:
-			m_modeinfo.srcid = (uint32_t)((buf.data()[1] << 16) | ((buf.data()[2] << 8) & 0xff00) | (buf.data()[3] & 0xff));
+			m_modeinfo.srcid = ((uint32_t)(uint8_t)buf.data()[1] << 16) | ((uint32_t)(uint8_t)buf.data()[2] << 8) | (uint8_t)buf.data()[3];
 			//ui->rptr1->setText(QString::number((uint32_t)((buf.data()[1] << 16) | ((buf.data()[2] << 8) & 0xff00) | (buf.data()[3] & 0xff))));
 			offset = 5U;
 			break;
@@ -193,6 +199,7 @@ void P25::process_udp()
 		for (int i = 0; i < 11; ++i){
 			m_rxcodecq.append(buf.data()[offset+i]);
 		}
+		cap_queue(m_rxcodecq, kRxCodecQueueMax);
 		emit update(m_modeinfo);
 	}
 }
@@ -202,12 +209,12 @@ void P25::hostname_lookup(QHostInfo i)
 	if (!i.addresses().isEmpty()) {
 		QByteArray out;
 		out.append(0xf0);
-		out.append(m_modeinfo.callsign.toUtf8());
-		out.append(10 - m_modeinfo.callsign.size(), ' ');
+		out.append(padded_callsign());
 		m_address = i.addresses().first();
+		m_p25step = 0;
 		m_udp = new QUdpSocket(this);
 		connect(m_udp, SIGNAL(readyRead()), this, SLOT(process_udp()));
-		m_udp->writeDatagram(out, m_address, m_modeinfo.port);
+		link_start_connect(out);
 
         if(m_debug){
             QDebug debug = qDebug();
@@ -219,14 +226,25 @@ void P25::hostname_lookup(QHostInfo i)
             debug << s;
         }
 	}
+	else{
+		link_dns_failed();
+	}
+}
+
+QByteArray P25::padded_callsign() const
+{
+	// 10-byte callsign field; truncate instead of a negative pad count for long callsigns.
+	return m_modeinfo.callsign.toLatin1().leftJustified(10, ' ', true);
 }
 
 void P25::send_ping()
 {
+	if(!m_udp || !link_ping_tick()){
+		return;
+	}
 	QByteArray out;
 	out.append(0xf0);
-	out.append(m_modeinfo.callsign.toUtf8());
-	out.append(10 - m_modeinfo.callsign.size(), ' ');
+	out.append(padded_callsign());
 	m_udp->writeDatagram(out, m_address, m_modeinfo.port);
 
     if(m_debug){
@@ -242,10 +260,12 @@ void P25::send_ping()
 
 void P25::send_disconnect()
 {
+	if(!m_udp){
+		return;
+	}
 	QByteArray out;
 	out.append(0xf1);
-	out.append(m_modeinfo.callsign.toUtf8());
-	out.append(10 - m_modeinfo.callsign.size(), ' ');
+	out.append(padded_callsign());
 	m_udp->writeDatagram(out, m_address, m_modeinfo.port);
 
     if(m_debug){
@@ -265,8 +285,11 @@ void P25::transmit()
 	uint8_t imbe[11];
 	int16_t pcm[160];
 	uint8_t buffer[22];
-	static uint8_t p25step = 0;
+	uint8_t &p25step = m_p25step;
 	memset(imbe, 0, sizeof(imbe));
+	if(!m_udp){
+		return;
+	}
 	if (!m_tx) {
 		txdata.append((char *)REC80, 17U);
 		m_udp->writeDatagram(txdata, m_address, m_modeinfo.port);

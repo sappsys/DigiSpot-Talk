@@ -93,7 +93,7 @@ void jniNetDelivered(JNIEnv *env, jclass, jstring netId)
 
 void registerNativeCallbacks()
 {
-    JNINativeMethod methods[] = {
+    const JNINativeMethod methods[] = {
         {"nativeNetTapped", "(Ljava/lang/String;)V", reinterpret_cast<void *>(jniNetTapped)},
         {"nativeSmsTapped", "(Ljava/lang/String;)V", reinterpret_cast<void *>(jniSmsTapped)},
         {"nativeNetDelivered", "(Ljava/lang/String;)V", reinterpret_cast<void *>(jniNetDelivered)},
@@ -216,6 +216,32 @@ void ios_notifications_replace_scheduled_alerts(const std::vector<DSScheduledAle
         titles,
         bodies,
         whenMs);
+}
+
+bool ios_notifications_can_schedule_exact_alarms()
+{
+    QJniObject context = androidContext();
+    if (!context.isValid()) {
+        return true;
+    }
+    return QJniObject::callStaticMethod<jboolean>(
+        "org/dudetronics/droidstar/PlatformBridge",
+        "canScheduleExactAlarms",
+        "(Landroid/content/Context;)Z",
+        context.object());
+}
+
+void ios_notifications_open_exact_alarm_settings()
+{
+    QJniObject context = androidContext();
+    if (!context.isValid()) {
+        return;
+    }
+    QJniObject::callStaticMethod<void>(
+        "org/dudetronics/droidstar/PlatformBridge",
+        "openExactAlarmSettings",
+        "(Landroid/content/Context;)V",
+        context.object());
 }
 
 void ios_notifications_set_sms_tap_callback(DSSmsNotificationTapCallback tapCb)

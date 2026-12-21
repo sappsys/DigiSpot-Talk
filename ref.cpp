@@ -42,17 +42,21 @@ void REF::process_udp()
 	QByteArray out;
 	QHostAddress sender;
 	quint16 senderPort;
-	static bool sd_sync = 0;
-    static int sd_txt_seq = 0;
-    static int sd_gps_cnt = 0;
-    static int sd_hdr_cnt = 0;
-	static char user_data[21];
-    static QByteArray gps_data;
+	bool &sd_sync = m_sdSync;
+	int &sd_txt_seq = m_sdTxtSeq;
+	int &sd_gps_cnt = m_sdGpsCnt;
+	int &sd_hdr_cnt = m_sdHdrCnt;
+	char *user_data = m_sdUserData;
+	QByteArray &gps_data = m_sdGpsData;
 
 	const uint8_t header[5] = {0x80,0x44,0x53,0x56,0x54};
 
 	buf.resize(m_udp->pendingDatagramSize());
 	m_udp->readDatagram(buf.data(), buf.size(), &sender, &senderPort);
+	if(!is_from_peer(sender, senderPort)){
+		return; // not our reflector: never let a third party drive state or inject audio
+	}
+	link_rx_ok();
 
     if(m_debug){
         QDebug debug = qDebug();
@@ -64,17 +68,19 @@ void REF::process_udp()
         debug << s;
     }
 
-	if ((buf.size() == 5) && (buf.data()[0] == 5)){
+	if ((buf.size() == 5) && (buf.data()[0] == 5) && (m_modeinfo.status == CONNECTING)){
 		int x = (::rand() % (999999 - 7245 + 1)) + 7245;
 		QString serial = "HS" + QString("%1").arg(x, 6, 10, QChar('0'));
 		out.append(0x1c);
 		out.append(0xc0);
 		out.append(0x04);
 		out.append('\x00');
-		out.append(m_modeinfo.callsign.toUpper().toLocal8Bit().data(), 6);
+		// Exactly 6 bytes, space padded: reading 6 bytes from a shorter temporary sent heap junk.
+		out.append(m_modeinfo.callsign.toUpper().toLatin1().leftJustified(6, ' ', true));
 		out.append(10,'\x00');
 		out.append(serial.toUtf8());
-		m_udp->writeDatagram(out, m_address, 20001);
+		// Stage 2 of the D-Plus link: keep resending the login until OKRW/OKRO/FAIL arrives.
+		link_start_connect(out);
 	}
 	if(buf.size() == 3){ //2 way keep alive ping
 		m_modeinfo.count++;
@@ -95,22 +101,26 @@ void REF::process_udp()
     }
 
 	if((m_modeinfo.status == CONNECTING) && (buf.size() == 0x08)){
-		if((memcmp(&buf.data()[4], "OKRW", 4) == 0) || (memcmp(&buf.data()[4], "OKRO", 4) == 0) || (memcmp(&buf.data()[4], "BUSY", 4) == 0)){
-			m_modeinfo.sw_vocoder_loaded = load_vocoder_plugin();
-			m_rxtimer = new QTimer(this);
-			m_rxtimer->setTimerType(Qt::PreciseTimer);
-			connect(m_rxtimer, SIGNAL(timeout()), this, SLOT(process_rx_data()));
-			m_txtimer = new QTimer(this);
-			m_txtimer->setTimerType(Qt::PreciseTimer);
-			connect(m_txtimer, SIGNAL(timeout()), this, SLOT(transmit()));
-			m_ping_timer = new QTimer(this);
-			connect(m_ping_timer, SIGNAL(timeout()), this, SLOT(send_ping()));
-			m_ping_timer->start(1000);
-			m_audio = new AudioEngine(m_audioin, m_audioout);
-			m_audio->init();
-			m_audio->set_agc(m_pendingAgc);
-			m_audio->set_input_volume(m_pendingInVol / m_attenuation);
-			m_audio->set_output_volume(m_pendingOutVol);
+		if((memcmp(&buf.data()[4], "OKRW", 4) == 0) || (memcmp(&buf.data()[4], "OKRO", 4) == 0)){
+			link_stop_retry();
+			// Allocate once: a retransmitted reply must not create a second engine/timer set.
+			if(!m_audio){
+				m_modeinfo.sw_vocoder_loaded = load_vocoder_plugin();
+				m_rxtimer = new QTimer(this);
+				m_rxtimer->setTimerType(Qt::PreciseTimer);
+				connect(m_rxtimer, SIGNAL(timeout()), this, SLOT(process_rx_data()));
+				m_txtimer = new QTimer(this);
+				m_txtimer->setTimerType(Qt::PreciseTimer);
+				connect(m_txtimer, SIGNAL(timeout()), this, SLOT(transmit()));
+				m_ping_timer = new QTimer(this);
+				connect(m_ping_timer, SIGNAL(timeout()), this, SLOT(send_ping()));
+				m_ping_timer->start(1000);
+				m_audio = new AudioEngine(m_audioin, m_audioout);
+				m_audio->init();
+				m_audio->set_agc(m_pendingAgc);
+				m_audio->set_input_volume(m_pendingInVol / m_attenuation);
+				m_audio->set_output_volume(m_pendingOutVol);
+			}
 
 			if(buf.data()[7] == 0x57){ //OKRW
 				m_modeinfo.status = CONNECTED_RW;
@@ -124,10 +134,17 @@ void REF::process_udp()
 				m_modeinfo.status = CONNECTED_RW;
 			}
 		}
+		else if(memcmp(&buf.data()[4], "BUSY", 4) == 0){ // login refused: reflector busy
+			link_stop_retry();
+			emit update_log("REF: reflector " + m_refname + " is busy, try again later");
+			m_modeinfo.status = DISCONNECTED;
+		}
 		else if((buf.data()[4] == 0x46) && (buf.data()[5] == 0x41) && (buf.data()[6] == 0x49) && (buf.data()[7] == 0x4c)){ // FAIL response
+			link_stop_retry();
 			m_modeinfo.status = DISCONNECTED;
 		}
 		else{ //Unknown response
+			link_stop_retry();
 			m_modeinfo.status = DISCONNECTED;
 		}
 		emit update(m_modeinfo);
@@ -173,10 +190,12 @@ void REF::process_udp()
 					out[3] = 0x40;
 					out[4] = 0;
 					out[5] = 0;
-					memcpy(out + 6, rptr2.toLocal8Bit().data(), 8);
-					memcpy(out + 14, rptr1.toLocal8Bit().data(), 8);
-					memcpy(out + 22, urcall.toLocal8Bit().data(), 8);
-					memcpy(out + 30, mycall.toLocal8Bit().data(), 8);
+					// Copy the raw 8-byte fields: the QString copies are shorter when a field
+					// contains a NUL, and copying 8 bytes from them read past the buffer.
+					memcpy(out + 6, buf.data() + 20, 8);
+					memcpy(out + 14, buf.data() + 28, 8);
+					memcpy(out + 22, buf.data() + 36, 8);
+					memcpy(out + 30, buf.data() + 44, 8);
 					memcpy(out + 38, buf.data() + 52, 4);
 					CCRC::addCCITT161((uint8_t *)out + 3, 41);
 					for(int i = 0; i < 44; ++i){
@@ -348,6 +367,7 @@ void REF::process_udp()
 			for(int i = 0; i < 9; ++i){
 				m_rxcodecq.append(buf.data()[17+i]);
 			}
+			cap_queue(m_rxcodecq, kRxCodecQueueMax);
 		}
 		emit update(m_modeinfo);
 	}
@@ -383,9 +403,10 @@ void REF::hostname_lookup(QHostInfo i)
 		out.append('\x00');
 		out.append(0x01);
 		m_address = i.addresses().first();
+		reset_stream_state();
 		m_udp = new QUdpSocket(this);
 		connect(m_udp, SIGNAL(readyRead()), this, SLOT(process_udp()));
-		m_udp->writeDatagram(out, m_address, m_modeinfo.port);
+		link_start_connect(out);
 
         if(m_debug){
             QDebug debug = qDebug();
@@ -397,10 +418,28 @@ void REF::hostname_lookup(QHostInfo i)
             debug << s;
         }
 	}
+	else{
+		link_dns_failed();
+	}
+}
+
+void REF::reset_stream_state()
+{
+	m_sdSync = false;
+	m_sdTxtSeq = 0;
+	m_sdGpsCnt = 0;
+	m_sdHdrCnt = 0;
+	::memset(m_sdUserData, 0, sizeof(m_sdUserData));
+	m_sdGpsData.clear();
+	m_txStreamId = 0;
+	m_txSendHeader = true;
 }
 
 void REF::send_ping()
 {
+	if(!m_udp || !link_ping_tick()){
+		return;
+	}
 	QByteArray out;
 	out.append(0x03);
 	out.append(0x60);
@@ -420,6 +459,9 @@ void REF::send_ping()
 
 void REF::send_disconnect()
 {
+	if(!m_udp){
+		return;
+	}
 	QByteArray out;
 	out.append(0x05);
 	out.append('\x00');
@@ -462,8 +504,18 @@ void REF::process_modem_data(QByteArray d)
 	QByteArray txdata;
 	char cs[9];
 	uint8_t ambe[9];
+	memset(ambe, 0, sizeof(ambe));
 
+	if(d.size() < 3 || !m_udp || !m_txtimer || !m_audio){
+		return; // short serial frame, or modem data before the reflector link is up
+	}
 	uint8_t *p_frame = (uint8_t *)(d.data());
+	if((p_frame[2] == MMDVM_DSTAR_HEADER) && (d.size() < 38)){
+		return;
+	}
+	if((p_frame[2] == MMDVM_DSTAR_DATA) && (d.size() < 12)){
+		return;
+	}
 	if(p_frame[2] == MMDVM_DSTAR_HEADER){
 		format_callsign(m_txrptr1);
 		format_callsign(m_txrptr2);
@@ -557,8 +609,12 @@ void REF::transmit()
 void REF::send_frame(uint8_t *ambe)
 {
 	QByteArray txdata;
-	static uint16_t txstreamid = 0;
-	static bool sendheader = 1;
+	uint16_t &txstreamid = m_txStreamId;
+	bool &sendheader = m_txSendHeader;
+
+	if(!m_udp){
+		return;
+	}
 
 	if(txstreamid == 0){
 		txstreamid = static_cast<uint16_t>((::rand() & 0xFFFF));

@@ -20,6 +20,10 @@
 #include <QSaveFile>
 #include <zlib.h>
 
+// Host and ID files are a few MB (DMRIDs.dat is the largest, ~15 MB). Anything far past that
+// is a broken or hostile mirror: stop instead of filling memory.
+static const qint64 kMaxDownloadBytes = 64LL * 1024 * 1024;
+
 static QByteArray decompressGzipIfNeeded(const QByteArray &input)
 {
 	if (input.size() < 2 ||
@@ -52,6 +56,11 @@ static QByteArray decompressGzipIfNeeded(const QByteArray &input)
 		}
 		const int have = static_cast<int>(sizeof(chunk)) - static_cast<int>(strm.avail_out);
 		if (have > 0) {
+			if (out.size() + have > kMaxDownloadBytes) {
+				qWarning() << "HttpManager: decompressed file exceeds" << kMaxDownloadBytes << "bytes, rejecting";
+				inflateEnd(&strm);
+				return QByteArray();
+			}
 			out.append(chunk, have);
 		}
 	} while (ret != Z_STREAM_END && strm.avail_in > 0);
@@ -95,8 +104,9 @@ HttpManager::HttpManager(QString f, bool u) : QObject(nullptr)
 		}
 		// Tier 1: Primary VU3LVO Cloudflare Edge Mirror (latest)
 		m_candidateUrls.append(QStringLiteral("https://ds.vu3lvo.com") + m_filename);
-		// Tier 2: Legacy Dudetronics Mirror (fallback 1)
-		m_candidateUrls.append(QStringLiteral("http://www.dudetronics.com/ar-dns") + m_filename);
+		// Tier 2: Legacy Dudetronics Mirror (fallback 1). HTTPS only: a plain-HTTP tier let anyone
+		// on the network who blocked tier 1 substitute their own host list.
+		m_candidateUrls.append(QStringLiteral("https://www.dudetronics.com/ar-dns") + m_filename);
 		// Tier 3: VU3LVO Cloudflare Edge Mirror (previous known-good backup snapshot)
 		m_candidateUrls.append(QStringLiteral("https://ds.vu3lvo.com/backup") + m_filename);
 	}
@@ -117,7 +127,13 @@ void HttpManager::doRequest()
 	QNetworkRequest req(QUrl(m_candidateUrls.at(m_urlIndex)));
 	req.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("DroidStar/2026"));
 	req.setTransferTimeout(15000);
-	m_qnam->get(req);
+	QNetworkReply *reply = m_qnam->get(req);
+	QObject::connect(reply, &QNetworkReply::downloadProgress, reply, [reply](qint64 received, qint64 total) {
+		if (received > kMaxDownloadBytes || total > kMaxDownloadBytes) {
+			qWarning() << "HttpManager: download larger than" << kMaxDownloadBytes << "bytes, aborting";
+			reply->abort();
+		}
+	});
 }
 
 void HttpManager::http_finished(QNetworkReply *reply)

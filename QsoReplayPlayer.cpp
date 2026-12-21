@@ -27,6 +27,8 @@
 #else
 #include <QAudioOutput>
 #include <QMediaPlayer>
+#include <limits>
+#include <algorithm>
 #include <QUrl>
 #endif
 
@@ -81,6 +83,18 @@ QsoReplayPlayer::QsoReplayPlayer(QsoReplayEngine *engine, QObject *parent)
     connect(m_media, &QMediaPlayer::errorOccurred, this, [this](QMediaPlayer::Error, const QString &msg) {
         qWarning() << "[QsoReplay] player error" << msg;
         onFinished(false);
+    });
+    // QMediaPlayer loads asynchronously: duration() is still 0 straight after setSource(), so
+    // pick it up when it becomes known (otherwise QML shows 0:00 and seek() clamps to 0).
+    connect(m_media, &QMediaPlayer::durationChanged, this, [this](qint64 d) {
+        if (m_currentId.isEmpty() || d <= 0) {
+            return;
+        }
+        const int ms = static_cast<int>(std::min<qint64>(d, std::numeric_limits<int>::max()));
+        if (ms != m_durationMs) {
+            m_durationMs = ms;
+            emit stateChanged();
+        }
     });
 #endif
 
@@ -322,9 +336,6 @@ void QsoReplayPlayer::backendStop() { m_media->stop(); m_media->setSource(QUrl()
 void QsoReplayPlayer::backendSeek(int ms) { m_media->setPosition(ms); }
 int QsoReplayPlayer::backendPositionMs() const
 {
-    if (m_durationMs == 0 && m_media->duration() > 0) {
-        const_cast<QsoReplayPlayer *>(this)->m_durationMs = static_cast<int>(m_media->duration());
-    }
     return static_cast<int>(m_media->position());
 }
 void QsoReplayPlayer::backendSetVolume(qreal v) { m_audioOut->setVolume(static_cast<float>(v)); }

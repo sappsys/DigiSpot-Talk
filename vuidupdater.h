@@ -147,7 +147,9 @@ private slots:
         }
 
         const QByteArray response_data = reply->readAll();
-        qDebug() << "onNetworkReply received:" << response_data;
+        // The ID this reply answers comes from its own URL: replies can arrive out of order
+        // when two stations are looked up close together.
+        const unsigned int requestedId = QUrlQuery(reply->url()).queryItemValue(QStringLiteral("id")).toUInt();
 
         QJsonParseError parseError;
         QJsonDocument json = QJsonDocument::fromJson(response_data, &parseError);
@@ -168,9 +170,7 @@ private slots:
         }
 
         if (list.isEmpty()) {
-            qDebug() << "rows/results array is empty or missing.";
-            unsigned int missedId = QUrlQuery(reply->url()).queryItemValue(QStringLiteral("id")).toUInt();
-            if (!missedId) missedId = m_lastRequestedId;
+            const unsigned int missedId = requestedId;
             if (missedId) {
                 if (m_unknownIds.size() >= 1024) {
                     m_unknownIds.clear();
@@ -202,23 +202,27 @@ private slots:
             dmrId = first.value("id").toInt();
         }
         if (!dmrId) {
-            // Fall back to what we requested (best-effort)
-            dmrId = m_lastRequestedId;
+            dmrId = requestedId;
+        }
+        if (!dmrId) {
+            reply->deleteLater();
+            return;
         }
 
         const QString place = formatPlaceDisplay(city, state, country);
-        qDebug() << "Parsed name:" << name;
-        qDebug() << "Parsed place:" << place;
-
-        setFetchedFirstName(name);
-        setFetchedCountryDisplay(place);
-        if (dmrId > 0) {
-            if (m_cache.size() >= 1024) {
-                m_cache.clear();
-            }
-            m_cache.insert(dmrId, CachedUser{callsign, name, place});
+        if (m_cache.size() >= 1024) {
+            m_cache.clear();
         }
-        emit userLookupReady(dmrId, callsign, name, m_fetchedCountry);
+        m_cache.insert(dmrId, CachedUser{callsign, name, place});
+        if (requestedId && requestedId != dmrId)
+            m_cache.insert(requestedId, CachedUser{callsign, name, place});
+
+        // Only the station asked about last may change what is on screen.
+        if (dmrId == m_lastRequestedId || requestedId == m_lastRequestedId) {
+            setFetchedFirstName(name);
+            setFetchedCountryDisplay(place);
+        }
+        emit userLookupReady(dmrId, callsign, name, place);
 
         reply->deleteLater();
     }

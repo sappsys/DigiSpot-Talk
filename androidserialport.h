@@ -20,6 +20,7 @@
 
 #include <QObject>
 #ifdef Q_OS_ANDROID
+#include <QAtomicPointer>
 #include <QCoreApplication>
 #include <QJniObject>
 
@@ -47,6 +48,12 @@ public:
 	void setRequestToSend(int);
 	int write(QByteArray);
 	int write(char *, int);
+	// There is only one USB serial connection. SerialAMBE and SerialModem both
+	// listen to this singleton, so the object that opened the port last claims
+	// it and the other ignores its bytes and device_ready().
+	void claim(const QObject *o){ m_owner.storeRelease(const_cast<QObject *>(o)); }
+	void release(const QObject *o){ m_owner.testAndSetOrdered(const_cast<QObject *>(o), nullptr); }
+	bool isOwner(const QObject *o) const { return m_owner.loadAcquire() == o; }
 signals:
 	void readyRead();
 	void data_received(QByteArray);
@@ -67,6 +74,7 @@ private:
 	typedef QJniEnvironment QAndroidJniEnvironment;
 #endif
 	QByteArray m_received;
+	QAtomicPointer<QObject> m_owner;
 };
 #endif
 #endif // ANDROIDSERIALPORT_H

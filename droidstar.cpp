@@ -45,6 +45,8 @@ extern void android_start_radio_service();
 #include <QJsonArray>
 #include <QUrlQuery>
 #include "dmrauthprobe.h"
+#include "secretstore.h"
+#include <QSaveFile>
 #include <QFutureWatcher>
 #include <QtConcurrent/QtConcurrent>
 #include <cstring>
@@ -90,8 +92,7 @@ DroidStar::DroidStar(QObject *parent) :
     m_modemTxInvert(true),
     m_modemRxInvert(false),
     m_modemPTTInvert(false),
-    m_reconnectTimer(new QTimer(this)),
-    m_keepAliveTimer(new QTimer(this))
+    m_reconnectTimer(new QTimer(this))
 {
     // Connect the audio device list update signal to a slot
       connect(m_audioEngine, &AudioEngine::audioDeviceListChanged, this, &DroidStar::updateDeviceListInQML);
@@ -111,14 +112,12 @@ DroidStar::DroidStar(QObject *parent) :
     config_path = QStandardPaths::writableLocation(QStandardPaths::ConfigLocation);
    
         connect(m_reconnectTimer, &QTimer::timeout, this, &DroidStar::attempt_reconnect);
-        connect(m_keepAliveTimer, &QTimer::timeout, this, &DroidStar::send_keep_alive);
 
   
 
 
         // Start timers
         m_reconnectTimer->setInterval(5000);
-        m_keepAliveTimer->setInterval(30000);
 
 #if !defined(Q_OS_ANDROID) && !defined(Q_OS_WIN)
     config_path += "/dudetronics";
@@ -226,14 +225,12 @@ DroidStar::~DroidStar()
         }
     }
     delete m_reconnectTimer;
-    delete m_keepAliveTimer;
     delete m_audioEngine;
 }
 #ifdef Q_OS_ANDROID
 void DroidStar::keepScreenOn()
 {
-    char const * const action = "addFlags";
-    QNativeInterface::QAndroidApplication::runOnAndroidMainThread([action](){
+    QNativeInterface::QAndroidApplication::runOnAndroidMainThread([](){
     QJniObject activity = QNativeInterface::QAndroidApplication::context();
     if (activity.isValid()) {
         QJniObject window = activity.callObjectMethod("getWindow", "()Landroid/view/Window;");
@@ -301,6 +298,11 @@ void DroidStar::discover_devices()
 
 void DroidStar::download_file(QString f, bool u)
 {
+    // Connect taps and mode switches ask again while a missing file is still downloading.
+    if (m_downloadsInFlight.contains(f)) {
+        return;
+    }
+    m_downloadsInFlight.insert(f);
     HttpManager *http = new HttpManager(f, u);
     QThread *httpThread = new QThread(this);
     http->moveToThread(httpThread);
@@ -312,6 +314,7 @@ void DroidStar::download_file(QString f, bool u)
         connect(http, SIGNAL(file_downloaded(QString)), this, SLOT(file_downloaded(QString)));
     }
     connect(httpThread, SIGNAL(finished()), http, SLOT(deleteLater()));
+    connect(httpThread, &QThread::finished, this, [this, f]() { m_downloadsInFlight.remove(f); });
     connect(httpThread, &QThread::finished, httpThread, &QObject::deleteLater);
     httpThread->start();
 }
@@ -454,6 +457,47 @@ void DroidStar::stop_mode_thread()
     }
 }
 
+namespace {
+
+// The saved BrandMeister / TGIF passwords are only ever sent to masters run by those
+// networks. Host-file names ("BM_...", "TGIF_...") and ports are not trusted: a tampered
+// or third-party host list could otherwise point a "BM" entry at someone else's server
+// and collect the hotspot password. Everything else uses the password from its own
+// host-file entry.
+//
+// Taken from DMRHosts.txt (ds.vu3lvo.com and its backup, Dec 2026): 40 BrandMeister masters
+// are <id>.master.brandmeister.network, two are listed by address (BM_2001_Europe_HAMNET,
+// BM_2551_Ukraine), and TGIF is tgif.network.
+QString normalisedHost(const QString &host)
+{
+    QString h = host.trimmed().toLower();
+    while (h.endsWith(QLatin1Char('.')))
+        h.chop(1);
+    return h;
+}
+
+bool hostInDomain(const QString &host, const QString &domain)
+{
+    return host == domain || host.endsWith(QLatin1Char('.') + domain);
+}
+
+bool isTrustedBrandMeisterMaster(const QString &host)
+{
+    static const QStringList kAddresses = {
+        QStringLiteral("44.148.230.201"),   // BM_2001_Europe_HAMNET
+        QStringLiteral("23.111.17.39"),     // BM_2551_Ukraine
+    };
+    const QString h = normalisedHost(host);
+    return hostInDomain(h, QStringLiteral("brandmeister.network")) || kAddresses.contains(h);
+}
+
+bool isTrustedTgifMaster(const QString &host)
+{
+    return hostInDomain(normalisedHost(host), QStringLiteral("tgif.network"));
+}
+
+} // namespace
+
 void DroidStar::obtain_asl_wt_creds()
 {
     qDebug() << "obtain_asl_wt_creds() called";
@@ -464,69 +508,86 @@ void DroidStar::obtain_asl_wt_creds()
         emit connect_status_changed(5);
         return;
     }
+    // Show CONNECTING for the whole login so a second tap disconnects instead of starting
+    // a second login, and so the generation check below can drop stale completions.
+    connect_status = Mode::CONNECTING;
+    emit connect_status_changed(1);
+    const int gen = ++m_aslLoginGen;
+    const QString node = m_refname;
+    const QString password = m_asl_password;
+
+    // True while this login is still the one the user is waiting for.
+    auto current = [this, gen]() {
+        return gen == m_aslLoginGen && connect_status == Mode::CONNECTING && m_protocol == QLatin1String("IAX");
+    };
+    auto fail = [this, current](const QString &text) {
+        if (!current())
+            return;
+        m_errortxt = text;
+        emit update_log(m_errortxt);
+        connect_status = Mode::DISCONNECTED;
+        emit connect_status_changed(5);
+    };
+
     QNetworkAccessManager *manager = new QNetworkAccessManager(this);
-    QUrl url("https://www.allstarlink.org/portal/login.php");
-    QNetworkRequest request(url);
+    QNetworkRequest request(QUrl(QStringLiteral("https://www.allstarlink.org/portal/login.php")));
     request.setHeader(QNetworkRequest::ContentTypeHeader, "application/x-www-form-urlencoded");
+    request.setTransferTimeout(15000);
 
     QByteArray postData;
     postData.append("user=" + QUrl::toPercentEncoding(m_callsign.toUtf8()));
-    postData.append("&pass=" + QUrl::toPercentEncoding(m_asl_password.toUtf8()));
+    postData.append("&pass=" + QUrl::toPercentEncoding(password.toUtf8()));
 
-    connect(manager, &QNetworkAccessManager::finished, this, [this, manager](QNetworkReply *reply) {
-        manager->disconnect();
-        if (reply->error() == QNetworkReply::NoError) {
-            QUrl wtUrl(QString("https://www.allstarlink.org/portal/webtransceiver.php?node=%1").arg(m_refname));
-            QNetworkRequest wtReq(wtUrl);
-
-            connect(manager, &QNetworkAccessManager::finished, this, [this, manager](QNetworkReply *wtReply) {
-                bool token_found = false;
-                manager->disconnect();
-                if (wtReply->error() == QNetworkReply::NoError) {
-                    QString html = wtReply->readAll();
-                    QStringList l = html.split('\n');
-                    for (int i = 0; i < l.size(); i++) {
-                        if (l.at(i).contains("callingName")) {
-                            QStringList ll = l.at(i).split('"');
-                            if (ll.size() > 3) {
-                                m_wt_callingname = ll.at(3);
-                                m_wt_callingname_pass = m_asl_password;
-                                qDebug() << "ASL authentication complete call token == " << m_wt_callingname;
-                                token_found = true;
-                                process_connect();
-                                break;
-                            }
-                        }
-                    }
-                    if (!token_found) {
-                        m_errortxt = "ASL WT call token not found (check Callsign & ASL Password in Settings)";
-                        emit update_log(m_errortxt);
-                        connect_status = Mode::DISCONNECTED;
-                        emit connect_status_changed(5);
-                    }
-                } else {
-                    qDebug() << "Error: " << wtReply->errorString();
-                    m_errortxt = "ASL WT authentication failed";
-                    emit update_log(m_errortxt);
-                    connect_status = Mode::DISCONNECTED;
-                    emit connect_status_changed(5);
-                }
-                wtReply->deleteLater();
-                manager->deleteLater();
-            });
-
-            manager->get(wtReq);
-        } else {
-            qDebug() << "Error: " << reply->errorString();
-            m_errortxt = "ASL WT login failed";
-            emit update_log(m_errortxt);
-            connect_status = Mode::DISCONNECTED;
-            emit connect_status_changed(5);
+    QNetworkReply *loginReply = manager->post(request, postData);
+    connect(loginReply, &QNetworkReply::finished, this, [this, manager, loginReply, node, password, current, fail]() {
+        loginReply->deleteLater();
+        if (!current()) {
             manager->deleteLater();
+            return;
         }
-        reply->deleteLater();
+        if (loginReply->error() != QNetworkReply::NoError) {
+            qDebug() << "ASL WT login error:" << loginReply->errorString();
+            fail(QStringLiteral("ASL WT login failed"));
+            manager->deleteLater();
+            return;
+        }
+        QUrl wtUrl(QStringLiteral("https://www.allstarlink.org/portal/webtransceiver.php"));
+        QUrlQuery query;
+        // QUrlQuery leaves '&', '=' and '#' alone, so encode the node name ourselves.
+        query.addQueryItem(QStringLiteral("node"), QString::fromLatin1(QUrl::toPercentEncoding(node)));
+        wtUrl.setQuery(query);
+        QNetworkRequest wtReq(wtUrl);
+        wtReq.setTransferTimeout(15000);
+        QNetworkReply *wtReply = manager->get(wtReq);
+        connect(wtReply, &QNetworkReply::finished, this, [this, manager, wtReply, password, current, fail]() {
+            wtReply->deleteLater();
+            manager->deleteLater();
+            if (!current())
+                return;
+            if (wtReply->error() != QNetworkReply::NoError) {
+                qDebug() << "ASL WT token error:" << wtReply->errorString();
+                fail(QStringLiteral("ASL WT authentication failed"));
+                return;
+            }
+            const QString html = QString::fromUtf8(wtReply->readAll());
+            const QStringList lines = html.split('\n');
+            for (const QString &line : lines) {
+                if (!line.contains(QLatin1String("callingName")))
+                    continue;
+                const QStringList parts = line.split('"');
+                if (parts.size() > 3) {
+                    m_wt_callingname = parts.at(3);
+                    m_wt_callingname_pass = password;
+                    qDebug() << "ASL authentication complete (call token length" << m_wt_callingname.size() << ")";
+                    // Hand over to the normal connect path, which now has a token.
+                    connect_status = Mode::DISCONNECTED;
+                    process_connect();
+                    return;
+                }
+            }
+            fail(QStringLiteral("ASL WT call token not found (check Callsign & ASL Password in Settings)"));
+        });
     });
-    manager->post(request, postData);
 }
 
 void DroidStar::process_connect()
@@ -541,8 +602,8 @@ void DroidStar::process_connect()
 
     if(connect_status != Mode::DISCONNECTED){
         connect_status = Mode::DISCONNECTED;
+        ++m_aslLoginGen;   // abandon any ASL web-transceiver login still in flight
         m_odtpActive = false;
-        m_keepAliveTimer->stop();
         stop_mode_thread();
         m_outlevel = 0;
         m_data1.clear();
@@ -616,8 +677,9 @@ void DroidStar::process_connect()
                 m_saved_iaxhost = m_hostsmodel.first();
             }
             m_refname = m_saved_iaxhost;
-            qDebug() << "m_refname:m_wt_callingname:m_asl_password == " << m_refname << ":" << m_wt_callingname << ":" << m_asl_password;
-            if ((m_hostmap[m_refname].contains(".nodes.allstarlink.org") || m_hostmap[m_refname].contains(",allstar-public,allstar")) &&
+            qDebug() << "IAX node" << m_refname << "call token cached:" << !m_wt_callingname.isEmpty();
+            const QString iaxHost = m_hostmap.value(m_refname);
+            if ((iaxHost.contains(".nodes.allstarlink.org") || iaxHost.contains(",allstar-public,allstar")) &&
                 (m_wt_callingname.isEmpty() || (m_asl_password != m_wt_callingname_pass))) {
                 obtain_asl_wt_creds();
                 return;
@@ -628,12 +690,11 @@ void DroidStar::process_connect()
                  << "hostmap_contains=" << m_hostmap.contains(m_refname)
                  << "hostsmodel_count=" << m_hostsmodel.size();
 
-        m_keepAliveTimer->start();
         emit connect_status_changed(1);
         connect_status = Mode::CONNECTING;
         QStringList sl;
 
-        m_host = m_hostmap[m_refname];
+        m_host = m_hostmap.value(m_refname);
         sl = m_host.split(',');
 
         if( (m_protocol == "M17") && !m_mdirect && (m_ipv6) && (sl.size() > 2) && (sl.at(2) != "none") ){
@@ -766,14 +827,21 @@ void DroidStar::process_connect()
                                    m_host.contains("brandmeister", Qt::CaseInsensitive) ||
                                    m_host.contains("repeater.net", Qt::CaseInsensitive) ||
                                    (m_port == 54006));
-            if (isBMHost && !m_bm_password.isEmpty()) {
+            // Saved network passwords only go to that network's own masters (see
+            // isTrustedBrandMeisterMaster); anything else keeps its host-file password.
+            if (isBMHost && !m_bm_password.isEmpty() && isTrustedBrandMeisterMaster(m_host)) {
                 dmrpass = m_bm_password;
             } else if (isTGIFHost) {
-                if (!m_tgif_password.isEmpty()) {
+                if (!m_tgif_password.isEmpty() && isTrustedTgifMaster(m_host)) {
                     dmrpass = m_tgif_password;
                 } else if (dmrpass.isEmpty()) {
                     dmrpass = QStringLiteral("passw0rd");
                 }
+            }
+            if (isBMHost && !m_bm_password.isEmpty() && !isTrustedBrandMeisterMaster(m_host)) {
+                emit update_log(QStringLiteral("Not sending your saved BrandMeister password to %1: it is not a brandmeister.network master.").arg(m_host));
+            } else if (isTGIFHost && !m_tgif_password.isEmpty() && !isTrustedTgifMaster(m_host)) {
+                emit update_log(QStringLiteral("Not sending your saved TGIF password to %1: it is not a tgif.network master.").arg(m_host));
             }
 
             m_mode->set_dmr_params(m_essid, dmrpass, m_latitude, m_longitude, m_location, m_description, m_freq, m_url, m_swid, m_pkgid, m_dmropts);
@@ -1010,41 +1078,6 @@ void DroidStar::attempt_reconnect()
     }
 }
 
-// Function to start the keep-alive mechanism
-void DroidStar::start_keep_alive()
-{
-    if (!m_keepAliveTimer->isActive()) {
-        m_keepAliveTimer->start(30000);  // 30,000 milliseconds = 30 seconds
-        emit update_log("Keep-alive timer started");
-    }
-}
-
-// Function to stop the keep-alive mechanism
-void DroidStar::stop_keep_alive()
-{
-    if (m_keepAliveTimer->isActive()) {
-        m_keepAliveTimer->stop();
-        emit update_log("Keep-alive timer stopped");
-    }
-}
-
-// Slot to send the keep-alive packet
-void DroidStar::send_keep_alive()
-{
-    if (connect_status == Mode::CONNECTED_RW) {
-        // Emit a keep-alive packet or ping command
-        emit update_log("Sending keep-alive packet");
-        // Call an appropriate function to send a small data packet or ping
-        // This could be a simple command to the host/server
-        if (m_mode) {
-            //m_mode->send_keep_alive();
-        }
-    } else {
-        // Stop the timer if not connected
-        stop_keep_alive();
-    }
-}
-
 void DroidStar::process_host_change(const QString &h)
 {
     if(m_protocol == "REF"){
@@ -1189,12 +1222,9 @@ void DroidStar::save_settings()
     m_settings->setValue("CALLSIGN", m_callsign);
     m_settings->setValue("DMRID", m_dmrid);
     m_settings->setValue("ESSID", m_essid);
-    m_settings->setValue("BMPASSWORD", m_bm_password);
-    m_settings->setValue("BMPASSWORD_B64", QString::fromLatin1(m_bm_password.toUtf8().toBase64()));
-    m_settings->setValue("TGIFPASSWORD", m_tgif_password);
-    m_settings->setValue("TGIFPASSWORD_B64", QString::fromLatin1(m_tgif_password.toUtf8().toBase64()));
-    m_settings->setValue("ASLPASSWORD", m_asl_password);
-    m_settings->setValue("ASLPASSWORD_B64", QString::fromLatin1(m_asl_password.toUtf8().toBase64()));
+    store_secret(QStringLiteral("BMPASSWORD"), m_bm_password);
+    store_secret(QStringLiteral("TGIFPASSWORD"), m_tgif_password);
+    store_secret(QStringLiteral("ASLPASSWORD"), m_asl_password);
     m_settings->setValue("DMRTGID", m_dmr_destid);
     m_settings->setValue("DMRLAT", m_latitude);
     m_settings->setValue("DMRLONG", m_longitude);
@@ -1284,24 +1314,15 @@ void DroidStar::process_settings()
     m_callsign = m_settings->value("CALLSIGN").toString().simplified();
     m_dmrid = m_settings->value("DMRID").toString().simplified().toUInt();
     m_essid = m_settings->value("ESSID").toString().simplified().toUInt();
+    bool secretsNeedMigration = false;
     {
-        auto readPassword = [this](const char *rawKey, const char *b64Key) -> QString {
-            if (m_settings->contains(b64Key)) {
-                const QByteArray b64 = m_settings->value(b64Key).toString().trimmed().toLatin1();
-                if (!b64.isEmpty()) {
-                    return QString::fromUtf8(QByteArray::fromBase64(b64));
-                }
-            }
-            const QVariant rawVal = m_settings->value(rawKey);
-            if (rawVal.metaType().id() == QMetaType::QStringList) {
-                // QSettings::IniFormat splits unquoted values containing commas into a QStringList
-                return rawVal.toStringList().join(",");
-            }
-            return rawVal.toString().trimmed();
-        };
-        m_bm_password = readPassword("BMPASSWORD", "BMPASSWORD_B64");
-        m_tgif_password = readPassword("TGIFPASSWORD", "TGIFPASSWORD_B64");
-        m_asl_password = readPassword("ASLPASSWORD", "ASLPASSWORD_B64");
+        bool plain = false;
+        m_bm_password = load_secret(QStringLiteral("BMPASSWORD"), &plain);
+        secretsNeedMigration |= plain;
+        m_tgif_password = load_secret(QStringLiteral("TGIFPASSWORD"), &plain);
+        secretsNeedMigration |= plain;
+        m_asl_password = load_secret(QStringLiteral("ASLPASSWORD"), &plain);
+        secretsNeedMigration |= plain;
     }
     m_latitude = m_settings->value("DMRLAT", "0").toString().simplified();
     m_longitude = m_settings->value("DMRLONG", "0").toString().simplified();
@@ -1323,7 +1344,8 @@ void DroidStar::process_settings()
     m_bm_odtp = (m_settings->value("BM_ODTP", "true").toString().simplified() == "true") ? true : false;
     m_dstarusertxt = m_settings->value("USRTXT").toString().simplified();
     m_xrf2ref = (m_settings->value("XRF2REF").toString().simplified() == "true") ? true : false;
-    m_localhosts = m_settings->value("LOCALHOSTS").toString();
+    // LOCALHOSTS was read above; a plain toString() here would lose it when QSettings
+    // returns a QStringList (unquoted commas after a hand edit or a restore).
 
     // Treat empty-but-present values as missing (QSettings defaults apply only to missing keys).
     if (m_latitude.isEmpty()) m_latitude = "0";
@@ -1382,8 +1404,102 @@ void DroidStar::process_settings()
              << "DMRID=" << m_dmrid
              << "MODE=" << m_protocol
              << "DMRHOST=" << m_saved_dmrhost;
+    if (secretsNeedMigration && SecretStore::isAvailable()) {
+        // Passwords from an older version (or a restored file) are still in plain text.
+        // store_secret only drops the plain copy after the protected one reads back.
+        store_secret(QStringLiteral("BMPASSWORD"), m_bm_password);
+        store_secret(QStringLiteral("TGIFPASSWORD"), m_tgif_password);
+        store_secret(QStringLiteral("ASLPASSWORD"), m_asl_password);
+        m_settings->sync();
+    }
     m_settings_processed = true;
     emit update_settings();
+}
+
+void DroidStar::store_secret(const QString &rawKey, const QString &value)
+{
+    const QString b64Key = rawKey + QStringLiteral("_B64");
+    const QString secKey = rawKey + QStringLiteral("_SEC");
+    // save_settings runs on every setting change; skip the keystore round trip when nothing moved.
+    const auto cached = m_storedSecrets.constFind(rawKey);
+    if (cached != m_storedSecrets.constEnd() && cached.value() == value
+        && (value.isEmpty() || m_settings->contains(secKey) || m_settings->contains(rawKey))) {
+        return;
+    }
+    if (value.isEmpty()) {
+        m_settings->remove(rawKey);
+        m_settings->remove(b64Key);
+        m_settings->remove(secKey);
+        SecretStore::discard(rawKey);
+        m_storedSecrets.insert(rawKey, value);
+        return;
+    }
+    if (SecretStore::isAvailable()) {
+        const QString token = SecretStore::seal(rawKey, value);
+        bool ok = false;
+        if (!token.isEmpty() && SecretStore::open(rawKey, token, &ok) == value && ok) {
+            m_settings->setValue(secKey, token);
+            m_settings->remove(rawKey);
+            m_settings->remove(b64Key);
+            m_storedSecrets.insert(rawKey, value);
+            return;
+        }
+        qWarning() << "Secure storage failed for" << rawKey << "- keeping it in the settings file";
+    }
+    m_settings->setValue(rawKey, value);
+    m_settings->setValue(b64Key, QString::fromLatin1(value.toUtf8().toBase64()));
+    m_settings->remove(secKey);
+    m_storedSecrets.insert(rawKey, value);
+}
+
+QString DroidStar::load_secret(const QString &rawKey, bool *fromPlain)
+{
+    if (fromPlain)
+        *fromPlain = false;
+    const QString b64Key = rawKey + QStringLiteral("_B64");
+    const QString secKey = rawKey + QStringLiteral("_SEC");
+
+    // A plain copy next to a token can only come from an older build (downgrade, then a
+    // password change) or a settings restore, so it is the newer value: prefer it and let
+    // the caller re-seal it, which also removes the plaintext.
+    QString plain;
+    bool plainFound = false;
+    if (m_settings->contains(b64Key)) {
+        const QByteArray b64 = m_settings->value(b64Key).toString().trimmed().toLatin1();
+        if (!b64.isEmpty()) {
+            plain = QString::fromUtf8(QByteArray::fromBase64(b64));
+            plainFound = true;
+        }
+    }
+    if (!plainFound && m_settings->contains(rawKey)) {
+        const QVariant rawVal = m_settings->value(rawKey);
+        // QSettings::IniFormat splits unquoted values containing commas into a QStringList
+        plain = (rawVal.metaType().id() == QMetaType::QStringList) ? rawVal.toStringList().join(",")
+                                                                   : rawVal.toString().trimmed();
+        plainFound = true;
+    }
+    if (plainFound && !plain.isEmpty()) {
+        if (fromPlain)
+            *fromPlain = true;
+        return plain;
+    }
+
+    const QString token = m_settings->value(secKey).toString().trimmed();
+    if (!token.isEmpty()) {
+        bool ok = false;
+        const QString value = SecretStore::open(rawKey, token, &ok);
+        if (ok) {
+            m_storedSecrets.insert(rawKey, value);
+            return value;
+        }
+        // Wrong device (restored backup), a lost key, or a transient keystore error.
+        // Cache it as "unknown" rather than "cleared": store_secret() then leaves the token
+        // alone on the next save_settings(), so a one-off failure never deletes the password.
+        // It is only replaced when the user types a new one.
+        qWarning() << "Could not unlock saved" << rawKey << "- please enter it again in Settings";
+        m_storedSecrets.insert(rawKey, QString());
+    }
+    return QString();
 }
 
 void DroidStar::update_custom_hosts(QString h)
@@ -2042,7 +2158,6 @@ void DroidStar::update_data(Mode::MODEINFO info)
         if (wasConnecting && m_dmrAuthFailed) m_errortxt = "Login rejected. Check your hotspot password.";
         connect_status = Mode::DISCONNECTED;
         m_odtpActive = false;
-        m_keepAliveTimer->stop();
         stop_mode_thread();
         m_outlevel = 0;
         m_data1.clear();
@@ -2891,10 +3006,10 @@ void DroidStar::fetchTgifTalkgroups()
         parseTgifTalkgroupsCsv(raw);
         if (m_tgifTgNames.size() > prevCount && m_tgifTgNames.size() > 50) {
             QDir().mkpath(config_path);
-            QFile f(config_path + "/tgif_talkgroups.csv");
+            QSaveFile f(config_path + "/tgif_talkgroups.csv");
             if (f.open(QIODevice::WriteOnly)) {
                 f.write(raw);
-                f.close();
+                f.commit();
             }
             emit hoselineUpdated();
         }
@@ -2954,10 +3069,10 @@ void DroidStar::fetchBrandMeisterTalkgroups()
         }
         if (count > 50) {
             QDir().mkpath(config_path);
-            QFile f(config_path + "/bm_talkgroups.json");
+            QSaveFile f(config_path + "/bm_talkgroups.json");
             if (f.open(QIODevice::WriteOnly)) {
                 f.write(raw);
-                f.close();
+                f.commit();
             }
             emit hoselineUpdated();
         }
@@ -3633,19 +3748,6 @@ QVariantMap DroidStar::getHoselineStatus() const
     return m;
 }
 
-void DroidStar::on_network_state_changed(QNetworkInformation::Reachability reachability) {
-    if (reachability == QNetworkInformation::Reachability::Online) {
-        qDebug() << "Network is online. Checking connection status...";
-        if (connect_status == Mode::DISCONNECTED) {
-            process_connect();
-        }
-    } else {
-        qDebug() << "Network is offline. Stopping keep-alive messages.";
-        m_keepAliveTimer->stop();
-    }
-}
-
-
 // Function to handle entering the background
 void DroidStar::handle_background_state() {
     qDebug() << "App has entered background.";
@@ -3653,7 +3755,6 @@ void DroidStar::handle_background_state() {
         replay->onEnteredBackground();
     }
     if (connect_status == Mode::CONNECTED_RW) {
-        m_keepAliveTimer->stop();
 #ifdef Q_OS_IOS
         // Critical: set up audio session for background playback and start a background task
         // so iOS doesn't suspend us while audio is playing.
@@ -3706,25 +3807,41 @@ QStringList DroidStar::get_captures() {
     return friendlyCaptures;
 }
 
+namespace {
+// The GUI-thread m_audioEngine only lists devices; the engine that plays and records belongs to
+// the active Mode and lives on the mode thread, so the change has to be queued over there.
+void forwardAudioDevice(Mode *mode, const QString &device, bool output)
+{
+    if (!mode)
+        return;
+    QPointer<Mode> guard(mode);
+    QMetaObject::invokeMethod(mode, [guard, device, output]() {
+        Mode *m = guard.data();
+        if (!m)
+            return;
+        m->set_audio_device(device, output);
+    }, Qt::QueuedConnection);
+}
+} // namespace
+
 void DroidStar::setPlaybackDevice(const QString &deviceName) {
     QString internalDeviceName = m_audioEngine->mapFriendlyNameToDevice(deviceName);
     m_playback = internalDeviceName;
     m_audioEngine->setOutputDevice(internalDeviceName);
+    forwardAudioDevice(m_mode, internalDeviceName, true);
 }
 
 void DroidStar::setCaptureDevice(const QString &deviceName) {
     QString internalDeviceName = m_audioEngine->mapFriendlyNameToDevice(deviceName);
     m_capture = internalDeviceName;
     m_audioEngine->setInputDevice(internalDeviceName);
+    forwardAudioDevice(m_mode, internalDeviceName, false);
 }
 
 
 // Function to handle returning to the foreground
 void DroidStar::handle_foreground_state() {
     qDebug() << "App has returned to foreground.";
-    if (connect_status == Mode::CONNECTED_RW) {
-        m_keepAliveTimer->start();
-    }
 }
 
 void DroidStar::setup_state_change_listeners() {
@@ -3811,8 +3928,9 @@ void DroidStar::verify_dmr_auth(const QString &network)
             const QStringList ll = QString::fromUtf8(f.readLine()).simplified().split(' ');
             if (ll.size() < 5 || ll.at(0).startsWith('#')) continue;
             const QString &name = ll.at(0);
-            const bool isTgif = name.startsWith("TGIF", Qt::CaseInsensitive) || ll.at(2).contains("tgif", Qt::CaseInsensitive);
-            const bool isBm = !isTgif && name.startsWith("BM", Qt::CaseInsensitive) && ll.at(2).contains("brandmeister", Qt::CaseInsensitive);
+            // Only probe the network's own masters: the probe sends the saved password.
+            const bool isTgif = isTrustedTgifMaster(ll.at(2));
+            const bool isBm = !isTgif && isTrustedBrandMeisterMaster(ll.at(2));
             if (!(tgif ? isTgif : isBm)) continue;
             const bool saved = (name == m_saved_dmrhost);
             if (picked && !saved) continue;

@@ -30,6 +30,16 @@ public:
 private:
 	QString m_txusrtxt;
 	uint8_t packet_size;
+	QByteArray padded_callsign() const;
+	void reset_stream_state();
+	// ~500 ms of D-STAR AMBE (9 bytes per 20 ms frame).
+	static const int kRxCodecQueueMax = 9 * 25;
+	// Per-connection slow-data and TX state (previously function-local statics).
+	bool m_sdSync = false;
+	int m_sdSeq = 0;
+	char m_sdUserData[21] {};
+	uint16_t m_txStreamId = 0;
+	bool m_txSendHeader = true;
 private slots:
 	void toggle_tx(bool);
 	void start_tx();

@@ -72,6 +72,11 @@ private slots:
 	void rate_changed(int r) { m_txfullrate = r;}
 	void process_modem_data(QByteArray);
 private:
+	QByteArray padded_callsign(int width) const;
+	// ~500 ms of 20 ms codec frames (AMBE 7 bytes, IMBE 11 bytes).
+	static const int kRxAmbeQueueMax = 7 * 25;
+	static const int kRxImbeQueueMax = 11 * 25;
+	uint8_t m_modemTxDivider = 0;	// process_rx_data modem pacing (was a function-local static)
 	void decode_header(uint8_t* data);
 	void decode_dn(uint8_t* data);
 	void decode_vw(uint8_t* data);

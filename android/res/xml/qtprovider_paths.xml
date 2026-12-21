@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Only the in-app updater shares files (the downloaded APK in files/updates/,
+     see appupdate.cpp and PlatformBridge.installApk). Do not widen this to "/":
+     that would let any granted URI reach settings, recordings and logs. -->
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
-    <files-path name="files_path" path="/"/>
+    <files-path name="updates" path="updates/"/>
 </paths>

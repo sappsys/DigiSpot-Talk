@@ -64,6 +64,10 @@ void NXDN::process_udp()
 
 	buf.resize(m_udp->pendingDatagramSize());
 	m_udp->readDatagram(buf.data(), buf.size(), &sender, &senderPort);
+	if(!is_from_peer(sender, senderPort)){
+		return; // not our reflector: never let a third party drive state or inject audio
+	}
+	link_rx_ok();
 
     if(m_debug){
         QDebug debug = qDebug();
@@ -77,6 +81,7 @@ void NXDN::process_udp()
 	if(buf.size() == 17){
 		if(m_modeinfo.status == CONNECTING){
 			m_modeinfo.status = CONNECTED_RW;
+			link_stop_retry();
 			m_rxtimer = new QTimer(this);
 			m_rxtimer->setTimerType(Qt::PreciseTimer);
 			connect(m_rxtimer, SIGNAL(timeout()), this, SLOT(process_rx_data()));
@@ -204,6 +209,7 @@ void NXDN::process_udp()
 		for(int i = 0; i < 7; ++i){
 			m_rxcodecq.append(ambe[i]);
 		}
+		cap_queue(m_rxcodecq, kRxCodecQueueMax);
 	}
 	emit update(m_modeinfo);
 }
@@ -234,11 +240,14 @@ void NXDN::hostname_lookup(QHostInfo i)
 		m_udp = new QUdpSocket(this);
 		connect(m_udp, SIGNAL(readyRead()), this, SLOT(process_udp()));
 		m_modeinfo.gwid = m_refname.toUInt();
-		send_ping();
+		link_start_connect(poll_packet(false));
+	}
+	else{
+		link_dns_failed();
 	}
 }
 
-void NXDN::send_ping(bool disconnect)
+QByteArray NXDN::poll_packet(bool disconnect) const
 {
 	QByteArray out;
 	out.append('N');
@@ -246,10 +255,22 @@ void NXDN::send_ping(bool disconnect)
 	out.append('D');
 	out.append('N');
 	disconnect ? out.append('U') : out.append('P');
-	out.append(m_modeinfo.callsign.toUtf8());
-	out.append(10 - m_modeinfo.callsign.size(), ' ');
+	// 10-byte callsign field; truncate instead of a negative pad count for long callsigns.
+	out.append(m_modeinfo.callsign.toLatin1().leftJustified(10, ' ', true));
 	out.append((m_modeinfo.gwid >> 8) & 0xff);
 	out.append((m_modeinfo.gwid >> 0) & 0xff);
+	return out;
+}
+
+void NXDN::send_ping(bool disconnect)
+{
+	if(!m_udp){
+		return;
+	}
+	if(!disconnect && !link_ping_tick()){
+		return;
+	}
+	QByteArray out = poll_packet(disconnect);
 	m_udp->writeDatagram(out, m_address, m_modeinfo.port);
 
     if(m_debug){
@@ -330,6 +351,9 @@ void NXDN::send_frame()
 {
 	QByteArray txdata;
 	uint8_t *temp_nxdn;
+	if(!m_udp){
+		return;
+	}
 	if(m_tx){
 		m_modeinfo.stream_state = TRANSMITTING;
 		temp_nxdn = get_frame();

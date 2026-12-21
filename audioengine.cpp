@@ -849,11 +849,41 @@ void AudioEngine::stop_capture()
 #endif
 }
 
+void AudioEngine::close_draining_over()
+{
+    // The previous over has ended at the mode (stop_playback soft-stop) but its jitter tail is
+    // still playing. A new over is starting, so finish the old over's bookkeeping now instead of
+    // when the tail empties (which would otherwise land in the middle of the new over and split
+    // its replay clip / transcription). The queued tail is kept and plays straight into the new
+    // over's audio.
+    if (!m_rxJitterDraining) {
+        return;
+    }
+    m_rxJitterDraining = false;
+    m_rxJitterUnderrunTicks = 0;
+    if (TranscriptionEngine *te = TranscriptionEngine::instance()) {
+        te->markEndOfTransmission();
+    }
+    QsoReplayCapture::endOver(QsoReplayCapture::Kind::Rx);
+}
+
 void AudioEngine::start_playback()
 {
-    // QSO Replay: one over starts here. Idempotent, so the sink re-init after a route change
-    // (which calls start_playback() again) never splits a clip.
+    // Back-to-back overs: a new stream starting while the last one is still draining must not
+    // lose its opening (write() rejects PCM while draining) or be split when the drain ends.
+    if (!m_reinitializingSink) {
+        close_draining_over();
+    }
+    // QSO Replay: one over starts here. Idempotent, so a repeated start_playback() from the
+    // mode within the same over never splits a clip.
     QsoReplayCapture::beginOver(QsoReplayCapture::Kind::Rx);
+    start_playback_sink();
+}
+
+void AudioEngine::start_playback_sink()
+{
+    // Opens / restarts the sink only. Internal re-init paths (route change, stalled sink,
+    // device change) use this so they never start or end a QSO Replay over.
 #ifdef Q_OS_IOS
     const int activeRate = static_cast<int>(lrint(getActiveAudioSampleRate()));
     const uint32_t currentGen = getAudioRouteGeneration();
@@ -925,6 +955,7 @@ void AudioEngine::resetRxJitter()
     m_rxJitterDraining = false;
     m_rxJitterUnderrunTicks = 0;
     m_rxJitterAppliedTargetSamples = -1;
+    m_rxSinkFullTicks = 0;
 }
 
 bool AudioEngine::rxPlaybackBusy() const
@@ -934,8 +965,12 @@ bool AudioEngine::rxPlaybackBusy() const
 
 void AudioEngine::finish_stop_playback()
 {
+    // A sink re-init normally keeps the over open, but if the over had already ended and was
+    // only draining its tail, resetRxJitter() discards that tail: close the over here or it
+    // would stay open until the next one.
+    const bool closeOver = !m_reinitializingSink || m_rxJitterDraining;
     resetRxJitter();
-    if (!m_reinitializingSink) {
+    if (closeOver) {
         if (TranscriptionEngine *te = TranscriptionEngine::instance()) {
             te->markEndOfTransmission();
         }
@@ -1111,13 +1146,13 @@ void AudioEngine::ensurePlaybackRunning()
     if (m_out == nullptr || currentGen != m_lastPlayRouteGen || m_outdev == nullptr ||
         m_out->state() == QAudio::StoppedState || m_out->state() == QAudio::SuspendedState ||
         m_out->error() == QAudio::FatalError) {
-        start_playback();
+        start_playback_sink();
     }
 #else
     if (m_out == nullptr || m_outdev == nullptr ||
         m_out->state() == QAudio::StoppedState || m_out->state() == QAudio::SuspendedState ||
         m_out->error() == QAudio::FatalError) {
-        start_playback();
+        start_playback_sink();
     }
 #endif
 }
@@ -1189,6 +1224,26 @@ void AudioEngine::drain_rx_jitter()
     if (m_outdev == nullptr) {
         return;
     }
+
+    // Sink full: keep the samples in the jitter queue (it is capped in write()) instead of
+    // writing a frame the sink would truncate and drop. After ~500 ms of a full sink, write
+    // anyway so the stalled-sink detection in playPcm8kToDevice() can rebuild it.
+    if (m_out != nullptr) {
+        const int channels = std::max(1, m_playbackChannels);
+        const qsizetype sampleBytes = (m_playbackSampleFormat == QAudioFormat::Float)
+                                          ? static_cast<qsizetype>(sizeof(float))
+                                          : static_cast<qsizetype>(sizeof(int16_t));
+        const qsizetype outFrames = (static_cast<qsizetype>(kRxJitterFrameSamples) * std::max(8000, m_playbackDeviceRate)) / 8000 + 4;
+        const qsizetype needBytes = outFrames * channels * sampleBytes;
+        if (m_out->bufferSize() >= needBytes && m_out->bytesFree() < needBytes) {
+            if (++m_rxSinkFullTicks < 25) {
+                return;
+            }
+            qDebug() << "RX jitter: sink full for ~500 ms (bytesFree=" << m_out->bytesFree()
+                     << "need=" << needBytes << "); writing to trigger stall recovery";
+        }
+    }
+    m_rxSinkFullTicks = 0;
 
     int16_t frame[kRxJitterFrameSamples];
     size_t got = 0;
@@ -1337,7 +1392,8 @@ void AudioEngine::playPcm8kToDevice(const int16_t *pcm, size_t s)
     }
 
     if (attemptedBytes > 0 && bytesWritten < attemptedBytes) {
-        qDebug() << "AudioEngine::playPcm8kToDevice underrun bytesAttempted=" << attemptedBytes
+        // The sink accepted fewer bytes than offered: it was full (an overrun), not starved.
+        qDebug() << "AudioEngine::playPcm8kToDevice sink overrun (tail dropped) bytesAttempted=" << attemptedBytes
                  << "bytesWritten=" << bytesWritten
                  << "bytesFree=" << (m_out ? m_out->bytesFree() : 0)
                  << "bufferSize=" << (m_out ? m_out->bufferSize() : 0);
@@ -1356,7 +1412,7 @@ void AudioEngine::playPcm8kToDevice(const int16_t *pcm, size_t s)
                     ensureSpeakerRoute();
 #endif
                     initPlaybackSink();
-                    start_playback();
+                    start_playback_sink();
                 }
             }
         } else {
@@ -1612,7 +1668,7 @@ void AudioEngine::setOutputDevice(const QString &deviceName) {
         m_reinitializingSink = false;
         initPlaybackSink();
         if (wasActive) {
-            start_playback();
+            start_playback_sink();
         }
     }
 }

@@ -23,6 +23,7 @@
 #include <QVariantMap>
 #include <QVariantList>
 #include <QHash>
+#include <QSet>
 #include <QPointer>
 #include <QFile>
 #include "mode.h"
@@ -469,10 +470,6 @@ public slots:
     void tts_text_changed(QString);
     void obtain_asl_wt_creds();
     void attempt_reconnect();
-       void start_keep_alive();
-       void stop_keep_alive();
-       void send_keep_alive();
-       void on_network_state_changed(QNetworkInformation::Reachability reachability);
     
 private:
     AudioEngine *m_audioEngine;
@@ -496,6 +493,9 @@ private:
     QString m_asl_password;
     QString m_wt_callingname;
     QString m_wt_callingname_pass;
+    // Bumped on every ASL web-transceiver login and on disconnect; a reply from an older
+    // login is ignored so a stale completion can never connect.
+    int m_aslLoginGen { 0 };
     QString m_latitude;
     QString m_longitude;
     QString m_location;
@@ -614,7 +614,6 @@ private:
     bool m_tuningReconnect { false };
     bool m_autoTxPunchRunning { false };
     QTimer *m_reconnectTimer;
-    QTimer *m_keepAliveTimer;
     QTimer *m_tuneReconnectTimer { nullptr };
     QTimer *m_autoTxPunchStartTimer { nullptr };
     QTimer *m_autoTxPunchStopTimer { nullptr };
@@ -668,6 +667,15 @@ private:
     void handleHoselineMqttPayload(const QString &topic, const QString &payloadStr);
     void onHoselineUiTick();
 
+    // Saved passwords: platform-protected token in <KEY>_SEC (secretstore.h), plain
+    // <KEY> / <KEY>_B64 only where no protection is available.
+    void store_secret(const QString &rawKey, const QString &value);
+    QString load_secret(const QString &rawKey, bool *fromPlain);
+    QHash<QString, QString> m_storedSecrets;
+    bool write_settings_export(const QString &path);
+    // Host files already being fetched; a second request for the same file is dropped.
+    QSet<QString> m_downloadsInFlight;
+
     void publish_app_update(const QString &phase, const QString &available, bool newer, int percent, const QString &detail);
     void settle_app_update_reply(QNetworkReply *reply);
     bool launch_app_update_installer(const QString &path);
@@ -681,6 +689,10 @@ private:
     QString m_appUpdateVersion;
     QString m_appUpdateUrl;
     QString m_appUpdatePath;
+    QString m_appUpdateSha256;     // lower-case hex from the release asset digest or .sha256 file
+    QString m_appUpdateShaUrl;     // <asset>.sha256 download when the asset has no digest
+    void start_app_update_download();
+    bool app_update_file_matches(const QString &path) const;
     qint64 m_appUpdateSize { 0 };
     int m_appUpdatePercent { -1 };
     bool m_appUpdateNewer { false };

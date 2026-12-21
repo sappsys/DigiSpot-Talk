@@ -21,11 +21,33 @@
 #include "pttbuttonmanager.h"
 #include "QsoReplayEngine.h"
 #include "QsoReplayPlayer.h"
+#include <memory>
 
+namespace {
 
+#ifndef QT_DEBUG
+QtMessageHandler s_defaultMessageHandler = nullptr;
+
+// Release builds: qDebug()/qInfo() chatter (packet dumps, host names, lookups) stays out of
+// logcat and the console. Warnings and errors still go through. Set DROIDSTAR_VERBOSE_LOG=1
+// to get the full output back when chasing a problem.
+void releaseMessageHandler(QtMsgType type, const QMessageLogContext &context, const QString &message)
+{
+    if (type == QtDebugMsg || type == QtInfoMsg)
+        return;
+    if (s_defaultMessageHandler)
+        s_defaultMessageHandler(type, context, message);
+}
+#endif
+
+} // namespace
 
 int main(int argc, char *argv[])
 {
+#ifndef QT_DEBUG
+    if (!qEnvironmentVariableIsSet("DROIDSTAR_VERBOSE_LOG"))
+        s_defaultMessageHandler = qInstallMessageHandler(releaseMessageHandler);
+#endif
 #if defined(Q_OS_ANDROID) || defined(Q_OS_IOS)
     QGuiApplication app(argc, argv);
 #else
@@ -52,7 +74,11 @@ int main(int argc, char *argv[])
     // Register DroidStar type
     qmlRegisterType<DroidStar>("org.dudetronics.droidstar", 1, 0, "DroidStar");
 
-    QQmlApplicationEngine engine;
+    // Heap-owned and reset explicitly before main() returns: the QML scene must go before the
+    // C++ objects below that it uses as context properties, or bindings and handlers can run
+    // against destroyed objects during shutdown.
+    auto engineOwner = std::make_unique<QQmlApplicationEngine>();
+    QQmlApplicationEngine &engine = *engineOwner;
 
     // Local RX transcription engine & Ham Net Reminder manager
     TranscriptionEngine transcriptionEngine;
@@ -105,7 +131,7 @@ int main(int argc, char *argv[])
     engine.rootContext()->setContextProperty("USE_FLITE", QVariant(false));
 #endif
 
-    const QUrl url(u"qrc:/DroidStar/main.qml"_qs);
+    const QUrl url(QStringLiteral("qrc:/DroidStar/main.qml"));
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreated,
                      &app, [url](QObject *obj, const QUrl &objUrl) {
                          if (!obj && url == objUrl)
@@ -113,5 +139,7 @@ int main(int argc, char *argv[])
                      }, Qt::QueuedConnection);
     engine.load(url);
 
-    return app.exec();
+    const int rc = app.exec();
+    engineOwner.reset();
+    return rc;
 }

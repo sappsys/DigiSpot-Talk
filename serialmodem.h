@@ -25,6 +25,7 @@
 #else
 #include "androidserialport.h"
 #endif
+#include <QList>
 #include <QQueue>
 #include <QTimer>
 
@@ -51,59 +52,68 @@ private slots:
 	void set_mode(uint8_t);
 private:
 #ifndef Q_OS_ANDROID
-	QSerialPort *m_serial;
+	QSerialPort *m_serial = nullptr;
 #else
-	AndroidSerialPort *m_serial;
+	AndroidSerialPort *m_serial = nullptr;
 #endif
+	bool owns_port() const;
+	void raw_write(const QByteArray &);
 	QString m_version;
-	uint8_t m_protocol;
-	uint32_t m_baudrate;
-	QTimer *m_modemtimer;
-	uint8_t packet_size;
+	uint8_t m_protocol = 0;
+	uint32_t m_baudrate = 115200U;
+	QTimer *m_modemtimer = nullptr;
+	uint8_t packet_size = 0;
 	QQueue<char> m_serialdata;
-	uint32_t m_rxfreq;
-	uint32_t m_txfreq;
-	uint32_t m_dmrColorCode;
-	bool m_ysfLoDev;
-	uint32_t m_ysfTXHang;
-	uint32_t m_p25TXHang;
-	uint32_t m_nxdnTXHang;
-	uint32_t m_m17TXHang;
-	bool m_duplex;
-	bool m_rxInvert;
-	bool m_txInvert;
-	bool m_pttInvert;
-	uint32_t m_txDelay;
-	uint32_t m_dmrDelay;
-	float m_rxLevel;
-	float m_rfLevel;
-	float m_cwIdTXLevel;
-	float m_dstarTXLevel;
-	float m_dmrTXLevel;
-	float m_ysfTXLevel;
-	float m_p25TXLevel;
-	float m_nxdnTXLevel;
-	float m_pocsagTXLevel;
-	float m_m17TXLevel;
-	float m_fmTXLevel;
-	float m_ax25TXLevel;
-	int   m_ax25RXTwist;
-	uint32_t m_ax25TXDelay;
-	uint32_t m_ax25SlotTime;
-	uint32_t m_ax25PPersist;
-	bool m_debug;
-	bool m_useCOSAsLockout;
-	bool m_dstarEnabled;
-	bool m_dmrEnabled;
-	bool m_ysfEnabled;
-	bool m_p25Enabled;
-	bool m_nxdnEnabled;
-	bool m_pocsagEnabled;
-	bool m_ax25Enabled;
-	bool m_m17Enabled;
-	bool m_fmEnabled;
-	int m_rxDCOffset;
-	int m_txDCOffset;	
+	// While SET_FREQ/SET_CONFIG are being sent (100 ms apart), other writes are
+	// held back so the modem sees them in the same order as before.
+	bool m_configPending = false;
+	quint32 m_configGen = 0;
+	QList<QByteArray> m_pendingWrites;
+	// Defaults below follow MMDVMHost's Conf.cpp so a field that is never set
+	// is not sent to the modem as uninitialised memory.
+	uint32_t m_rxfreq = 0U;
+	uint32_t m_txfreq = 0U;
+	uint32_t m_dmrColorCode = 1U;
+	bool m_ysfLoDev = false;
+	uint32_t m_ysfTXHang = 4U;
+	uint32_t m_p25TXHang = 5U;
+	uint32_t m_nxdnTXHang = 5U;
+	uint32_t m_m17TXHang = 5U;
+	bool m_duplex = false;
+	bool m_rxInvert = false;
+	bool m_txInvert = false;
+	bool m_pttInvert = false;
+	uint32_t m_txDelay = 100U;
+	uint32_t m_dmrDelay = 0U;
+	float m_rxLevel = 50.0F;
+	float m_rfLevel = 100.0F;
+	float m_cwIdTXLevel = 50.0F;
+	float m_dstarTXLevel = 50.0F;
+	float m_dmrTXLevel = 50.0F;
+	float m_ysfTXLevel = 50.0F;
+	float m_p25TXLevel = 50.0F;
+	float m_nxdnTXLevel = 50.0F;
+	float m_pocsagTXLevel = 50.0F;
+	float m_m17TXLevel = 50.0F;
+	float m_fmTXLevel = 50.0F;
+	float m_ax25TXLevel = 50.0F;
+	int   m_ax25RXTwist = 6;
+	uint32_t m_ax25TXDelay = 300U;
+	uint32_t m_ax25SlotTime = 30U;
+	uint32_t m_ax25PPersist = 128U;
+	bool m_debug = false;
+	bool m_useCOSAsLockout = false;
+	bool m_dstarEnabled = false;
+	bool m_dmrEnabled = false;
+	bool m_ysfEnabled = false;
+	bool m_p25Enabled = false;
+	bool m_nxdnEnabled = false;
+	bool m_pocsagEnabled = false;
+	bool m_ax25Enabled = false;
+	bool m_m17Enabled = false;
+	bool m_fmEnabled = false;
+	int m_rxDCOffset = 0;
+	int m_txDCOffset = 0;
 signals:
 	void data_ready();
 	void modem_data_ready(QByteArray);

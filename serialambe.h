@@ -50,9 +50,9 @@ private slots:
     void config_ambe();
 private:
 #ifndef Q_OS_ANDROID
-	QSerialPort *m_serial;
+	QSerialPort *m_serial = nullptr;
 #else
-	AndroidSerialPort *m_serial;
+	AndroidSerialPort *m_serial = nullptr;
 #endif
 	QString m_description;
 	QString m_manufacturer;
@@ -60,7 +60,7 @@ private:
 	QString m_protocol;
 	QString m_ambeverstring;
 	QString m_ambeprodid;
-	uint8_t packet_size;
+	uint8_t packet_size = 9;
 	qreal m_decode_gain;
 	QQueue<char> m_serialdata;
 	void decode_2020(uint8_t *);
@@ -69,6 +69,16 @@ private:
 	void encode_3000(int16_t *);
 	void process_serial_2020();
 	void process_serial_3000();
+	void config_ambe_rate(quint32 gen);
+	void write_packet(const uint8_t *, int);
+	bool owns_port() const;
+	bool get_ambe_2020(uint8_t *ambe);
+	bool get_audio_2020(int16_t *audio);
+	// Set by encode(), cleared by decode(): the DV Dongle works in lockstep and
+	// returns both an AMBE and a PCM packet per frame, so only the half that
+	// matches the current direction is useful.
+	bool m_2020tx = false;
+	quint32 m_configGen = 0;
 signals:
 	void connected(bool);
 	void data_ready();

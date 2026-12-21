@@ -126,6 +126,10 @@ void YSF::process_udp()
 	buf.resize(m_udp->pendingDatagramSize());
 	int p = 5000;
 	m_udp->readDatagram(buf.data(), buf.size(), &sender, &senderPort);
+	if(!is_from_peer(sender, senderPort)){
+		return; // not our reflector: never let a third party drive state or inject audio
+	}
+	link_rx_ok();
 
     if(m_debug){
         QDebug debug = qDebug();
@@ -140,6 +144,7 @@ void YSF::process_udp()
 	if(((buf.size() == 14) && (m_refname.left(3) != "FCS")) || ((buf.size() == 7) && (m_refname.left(3) == "FCS"))){
 		if(m_modeinfo.status == CONNECTING){
 			m_modeinfo.status = CONNECTED_RW;
+			link_stop_retry();
 			m_txtimer = new QTimer(this);
 			m_txtimer->setTimerType(Qt::PreciseTimer);
 			connect(m_txtimer, SIGNAL(timeout()), this, SLOT(transmit()));
@@ -228,7 +233,8 @@ void YSF::process_udp()
 	if(p_data != nullptr){
 		m_rxwatchdog = 0;
 		CYSFFICH fich;
-		if(fich.decode(p_data)){
+		const bool fichOk = fich.decode(p_data);
+		if(fichOk){
 			m_fi = fich.getFI();
 			m_modeinfo.frame_number = fich.getFN();
 			m_modeinfo.frame_total = fich.getFT();
@@ -257,7 +263,7 @@ void YSF::process_udp()
 				m_modeinfo.ts = QDateTime::currentMSecsSinceEpoch();
 				qDebug() << "YSF stream ended" << m_modeinfo.gw;
 			}
-			else if(YSF_FI_COMMUNICATIONS){
+			else if(m_fi == YSF_FI_COMMUNICATIONS){
 				if( (m_modeinfo.stream_state == STREAM_END) ||
 					(m_modeinfo.stream_state == STREAM_LOST) ||
 					(m_modeinfo.stream_state == STREAM_IDLE))
@@ -287,7 +293,9 @@ void YSF::process_udp()
 		// callsign data in the same payload area; decoding that as AMBE/IMBE produced 100 ms of random
 		// vocoder output at the start and end of every over and seeded the decoder's prediction
 		// history with garbage for the first real voice frames. Nothing is queued while we transmit.
-		if(m_fi == YSF_FI_COMMUNICATIONS && !m_tx){
+		// A frame whose FICH failed CRC has unknown FI/DT; decoding it with the previous frame's
+		// m_fi/type would feed garbage to the vocoder, so skip its payload.
+		if(fichOk && m_fi == YSF_FI_COMMUNICATIONS && !m_tx){
 			if(m_modeinfo.type == 3){
 				decode_vw(p_data);
 			}
@@ -308,8 +316,7 @@ void YSF::hostname_lookup(QHostInfo i)
 			out.append('I');
 			out.append('N');
 			out.append('G');
-			out.append(m_modeinfo.callsign.toUtf8());
-			out.append(6 - m_modeinfo.callsign.size(), ' ');
+			out.append(padded_callsign(6));
 			out.append(m_refname.toUtf8());
 			out.append(7, '\x00');
 		}
@@ -318,13 +325,13 @@ void YSF::hostname_lookup(QHostInfo i)
 			out.append('S');
 			out.append('F');
 			out.append('P');
-			out.append(m_modeinfo.callsign.toUtf8());
-			out.append(10 - m_modeinfo.callsign.size(), ' ');
+			out.append(padded_callsign(10));
 		}
 		m_address = i.addresses().first();
+		m_modemTxDivider = 0;
 		m_udp = new QUdpSocket(this);
 		connect(m_udp, SIGNAL(readyRead()), this, SLOT(process_udp()));
-		m_udp->writeDatagram(out, m_address, m_modeinfo.port);
+		link_start_connect(out);
 
         if(m_debug){
             QDebug debug = qDebug();
@@ -336,18 +343,30 @@ void YSF::hostname_lookup(QHostInfo i)
             debug << s;
         }
 	}
+	else{
+		link_dns_failed();
+	}
+}
+
+QByteArray YSF::padded_callsign(int width) const
+{
+	// Fixed-width, space-padded callsign field. A longer callsign is truncated instead of
+	// producing a negative pad count and a malformed packet.
+	return m_modeinfo.callsign.toLatin1().leftJustified(width, ' ', true);
 }
 
 void YSF::send_ping()
 {
+	if(!m_udp || !link_ping_tick()){
+		return;
+	}
 	QByteArray out;
 	if(m_refname.left(3) == "FCS"){
 		out.append('P');
 		out.append('I');
 		out.append('N');
 		out.append('G');
-		out.append(m_modeinfo.callsign.toUtf8());
-		out.append(6 - m_modeinfo.callsign.size(), ' ');
+		out.append(padded_callsign(6));
 		out.append(m_refname.toUtf8());
 		out.append(7, '\x00');
 	}
@@ -356,8 +375,7 @@ void YSF::send_ping()
 		out.append('S');
 		out.append('F');
 		out.append('P');
-		out.append(m_modeinfo.callsign.toUtf8());
-		out.append(10 - m_modeinfo.callsign.size(), ' ');
+		out.append(padded_callsign(10));
 	}
 	m_udp->writeDatagram(out, m_address, m_modeinfo.port);
 
@@ -374,6 +392,9 @@ void YSF::send_ping()
 
 void YSF::send_disconnect()
 {
+	if(!m_udp){
+		return;
+	}
 	QByteArray out;
 	if(m_refname.left(3) == "FCS"){
 		out.append('C');
@@ -388,8 +409,7 @@ void YSF::send_disconnect()
 		out.append('S');
 		out.append('F');
 		out.append('U');
-		out.append(m_modeinfo.callsign.toUtf8());
-		out.append(10 - m_modeinfo.callsign.size(), ' ');
+		out.append(padded_callsign(10));
 	}
 	m_udp->writeDatagram(out, m_address, m_modeinfo.port);
 
@@ -503,6 +523,7 @@ void YSF::decode_vw(uint8_t* data)
 			m_rximbecodecq.append(imbe[i]);
 			//m_rxcodecq.append(imbe[i]);
 		}
+		cap_queue(m_rximbecodecq, kRxImbeQueueMax);
 	}
 }
 
@@ -670,6 +691,7 @@ void YSF::decode_dn(uint8_t* data)
 		for(int i = 0; i < 7; ++i){
 			m_rxcodecq.append(v_tmp[i]);
 		}
+		cap_queue(m_rxcodecq, kRxAmbeQueueMax);
 	}
 }
 
@@ -718,6 +740,9 @@ void YSF::process_modem_data(QByteArray d)
 		d.resize(155);
 	}
 
+	if(!m_udp){
+		return; // modem frames can arrive before DNS has created the socket
+	}
 	++m_txcnt;
 	m_udp->writeDatagram(d, m_address, m_modeinfo.port);
 	qDebug() << "Sending modem to network.....................................................";
@@ -1390,7 +1415,7 @@ void YSF::process_rx_data()
 	int16_t pcm[160];
 	uint8_t ambe[7];
 	uint8_t imbe[11];
-	static uint8_t cnt = 0;
+	uint8_t &cnt = m_modemTxDivider;
 
 	if(m_rxwatchdog++ > 20){
 		qDebug() << "YSF RX stream timeout ";

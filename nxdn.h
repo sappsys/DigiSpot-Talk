@@ -40,6 +40,9 @@ private slots:
 	void hostname_lookup(QHostInfo i);
 	void send_frame();
 private:
+	QByteArray poll_packet(bool disconnect) const;
+	// ~500 ms of AMBE (7 bytes per 20 ms frame).
+	static const int kRxCodecQueueMax = 7 * 25;
 	bool m_eot;
 	uint8_t m_nxdnframe[55];
 	uint8_t m_lich;

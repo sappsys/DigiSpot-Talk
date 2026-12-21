@@ -92,8 +92,9 @@ QsoReplayEngine::QsoReplayEngine(QObject *parent, bool loadPersisted)
 
 QsoReplayEngine::~QsoReplayEngine()
 {
-    shutdownSync(1500);
+    // Unhook the producer-side wake first so the mode thread cannot call into a dying engine.
     QsoReplayCapture::setWake(nullptr, nullptr);
+    shutdownSync(1500);
     if (s_instance == this) {
         s_instance = nullptr;
     }
@@ -374,11 +375,13 @@ void QsoReplayEngine::shutdownSync(int timeoutMs)
     wakeWorker();
     if (m_thread) {
         if (!m_thread->wait(std::max(50, timeoutMs))) {
-            qWarning() << "[QsoReplay] worker did not stop within" << timeoutMs << "ms";
+            // The worker uses `this` (clip writer, queues, settings). It is finishing a clip or a
+            // storage-budget sweep, both of which end: wait for it rather than let the destructor
+            // free state underneath it.
+            qWarning() << "[QsoReplay] worker did not stop within" << timeoutMs << "ms; waiting for it to finish";
+            m_thread->wait();
         }
-        if (m_thread->isFinished()) {
-            delete m_thread;
-        }
+        delete m_thread;
         m_thread = nullptr;
     }
 }
@@ -445,13 +448,20 @@ void QsoReplayEngine::postMarker(const Marker &marker)
 
 void QsoReplayEngine::wakeWorker()
 {
+    m_wakePending.store(true, std::memory_order_release);
+    QMutexLocker lock(&m_wakeMutex);
     m_wakeCond.wakeOne();
 }
 
 void QsoReplayEngine::wakeThunk(void *ctx)
 {
+    // Called from the producer (mode / audio) thread: stay lock-free. The pending flag means a
+    // wake that lands before the worker reaches wait() is still seen on its next check; the
+    // remaining window is bounded by the worker's timed wait.
     if (ctx) {
-        static_cast<QsoReplayEngine *>(ctx)->m_wakeCond.wakeOne();
+        auto *self = static_cast<QsoReplayEngine *>(ctx);
+        self->m_wakePending.store(true, std::memory_order_release);
+        self->m_wakeCond.wakeOne();
     }
 }
 
@@ -467,7 +477,11 @@ void QsoReplayEngine::workerLoop()
     while (!m_stop.load(std::memory_order_acquire)) {
         {
             QMutexLocker lock(&m_wakeMutex);
-            m_wakeCond.wait(&m_wakeMutex, m_clip.active ? 100UL : 250UL);
+            if (!m_wakePending.exchange(false, std::memory_order_acq_rel) &&
+                !m_stop.load(std::memory_order_acquire)) {
+                m_wakeCond.wait(&m_wakeMutex, m_clip.active ? 100UL : 250UL);
+                m_wakePending.store(false, std::memory_order_release);
+            }
         }
         processCommands();
         processAudio();

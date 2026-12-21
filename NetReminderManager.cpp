@@ -21,6 +21,8 @@
 #include <QStandardPaths>
 #include <QDir>
 #include <QFile>
+#include <QSaveFile>
+#include <QDateTime>
 #include <QJsonDocument>
 #include <QUuid>
 #include <QTimeZone>
@@ -88,11 +90,13 @@ NetReminderManager::NetReminderManager(QObject *parent)
     m_countdownTimer->setInterval(30000);
     connect(m_countdownTimer, &QTimer::timeout, this, &NetReminderManager::refreshCountdowns);
     m_countdownTimer->start();
+    refreshExactAlarmPermission();
 
     if (qApp) {
         connect(qApp, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState state) {
             if (state == Qt::ApplicationActive) {
                 ios_notifications_check_permission(handleNativePermissionCallback);
+                refreshExactAlarmPermission();
                 refreshCountdowns();
                 rescheduleAll();
             }
@@ -123,6 +127,23 @@ void NetReminderManager::requestPermission()
     ios_notifications_request_permission(handleNativePermissionCallback);
 }
 
+void NetReminderManager::refreshExactAlarmPermission()
+{
+    const bool allowed = ios_notifications_can_schedule_exact_alarms();
+    if (allowed != m_exactAlarmsAllowed) {
+        m_exactAlarmsAllowed = allowed;
+        emit permissionChanged();
+        if (allowed) {
+            rescheduleAll();
+        }
+    }
+}
+
+void NetReminderManager::openExactAlarmSettings()
+{
+    ios_notifications_open_exact_alarm_settings();
+}
+
 int NetReminderManager::activeNetsCount() const
 {
     int count = 0;
@@ -146,30 +167,57 @@ QString NetReminderManager::storageFilePath() const
 
 void NetReminderManager::loadFromDisk()
 {
-    QFile file(storageFilePath());
+    const QString path = storageFilePath();
+    QFile file(path);
     if (!file.exists()) {
         m_nets = QJsonArray();
         return;
     }
     if (!file.open(QIODevice::ReadOnly)) {
+        // Saving now would replace nets we could not read.
+        qWarning() << "NetReminderManager: could not read" << path << file.errorString();
+        m_readOnly = true;
         return;
     }
-    const QJsonDocument doc = QJsonDocument::fromJson(file.readAll());
+    const QByteArray data = file.readAll();
     file.close();
+    if (data.trimmed().isEmpty()) {
+        m_nets = QJsonArray();
+        return;
+    }
+    const QJsonDocument doc = QJsonDocument::fromJson(data);
     if (doc.isArray()) {
         m_nets = doc.array();
+        return;
+    }
+    // Unreadable: keep it under another name rather than overwrite it on the next save.
+    const QString aside = path + QStringLiteral(".corrupt-")
+                          + QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss"));
+    if (QFile::rename(path, aside)) {
+        qWarning() << "NetReminderManager: nets.json could not be parsed; kept it as" << aside;
+        m_nets = QJsonArray();
+    } else {
+        qWarning() << "NetReminderManager: nets.json could not be parsed or moved aside";
+        m_readOnly = true;
     }
 }
 
 void NetReminderManager::saveToDisk() const
 {
-    QFile file(storageFilePath());
-    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+    if (m_readOnly) {
+        qWarning() << "NetReminderManager: not saving, the existing nets file could not be read";
+        return;
+    }
+    // QSaveFile: a crash or full disk mid-write leaves the previous file intact.
+    QSaveFile file(storageFilePath());
+    if (!file.open(QIODevice::WriteOnly)) {
         return;
     }
     QJsonDocument doc(m_nets);
     file.write(doc.toJson(QJsonDocument::Indented));
-    file.close();
+    if (!file.commit()) {
+        qWarning() << "NetReminderManager: could not save nets:" << file.errorString();
+    }
 }
 
 QDate NetReminderManager::nthWeekdayOfMonth(int year, int month, int weekdayIso, int ordinal)

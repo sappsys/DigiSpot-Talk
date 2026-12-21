@@ -23,8 +23,6 @@
 #include <cstring>
 #include <cstdlib>
 
-const uint32_t PUNCTURE_LIST_LINK_SETUP_COUNT = 60U;
-
 const uint32_t PUNCTURE_LIST_LINK_SETUP[] = {
 	  2U,   6U,  10U,  14U,  18U,  22U,  26U,  30U,  34U,  38U,  42U,  46U,  50U,  54U,  58U,  63U,  67U,  71U,  75U,  79U,  83U,
 	 87U,  91U,  95U,  99U, 103U, 107U, 111U, 115U, 119U, 124U, 128U, 132U, 136U, 140U, 144U, 148U, 152U, 156U, 160U, 164U, 168U,
@@ -33,11 +31,13 @@ const uint32_t PUNCTURE_LIST_LINK_SETUP[] = {
 	343U, 347U, 351U, 355U, 359U, 363U, 368U, 372U, 376U, 380U, 384U, 388U, 392U, 396U, 400U, 404U, 408U, 412U, 416U, 420U, 424U,
 	429U, 433U, 437U, 441U, 445U, 449U, 453U, 457U, 461U, 465U, 469U, 473U, 477U, 481U, 485U};
 
-const uint32_t PUNCTURE_LIST_DATA_COUNT = 12U;
-
 const uint32_t PUNCTURE_LIST_DATA[] = {
 	 11U,  23U,  35U,  47U,  59U,  71U,  83U,  95U, 107U, 119U, 131U, 143U, 155U, 167U, 179U, 191U, 203U, 215U, 227U, 239U, 251U,
 	263U, 275U, 287U};
+
+// Derived from the tables so the puncture loops can never read past the end.
+const uint32_t PUNCTURE_LIST_LINK_SETUP_COUNT = sizeof(PUNCTURE_LIST_LINK_SETUP) / sizeof(PUNCTURE_LIST_LINK_SETUP[0]);
+const uint32_t PUNCTURE_LIST_DATA_COUNT = sizeof(PUNCTURE_LIST_DATA) / sizeof(PUNCTURE_LIST_DATA[0]);
 
 const uint8_t BIT_MASK_TABLE[] = {0x80U, 0x40U, 0x20U, 0x10U, 0x08U, 0x04U, 0x02U, 0x01U};
 
@@ -87,7 +87,7 @@ void CM17Convolution::encodeLinkSetup(const uint8_t* in, uint8_t* out) const
 	uint32_t n = 0U;
 	uint32_t index = 0U;
 	for (uint32_t i = 0U; i < 488U; i++) {
-		if (i != PUNCTURE_LIST_LINK_SETUP[index]) {
+		if (index >= PUNCTURE_LIST_LINK_SETUP_COUNT || i != PUNCTURE_LIST_LINK_SETUP[index]) {
 			bool b = READ_BIT1(temp2, i);
 			WRITE_BIT1(out, n, b);
 			n++;
@@ -112,7 +112,7 @@ void CM17Convolution::encodeData(const uint8_t* in, uint8_t* out) const
 	uint32_t n = 0U;
 	uint32_t index = 0U;
 	for (uint32_t i = 0U; i < 296U; i++) {
-		if (i != PUNCTURE_LIST_DATA[index]) {
+		if (index >= PUNCTURE_LIST_DATA_COUNT || i != PUNCTURE_LIST_DATA[index]) {
 			bool b = READ_BIT1(temp2, i);
 			WRITE_BIT1(out, n, b);
 			n++;
@@ -133,7 +133,7 @@ uint32_t CM17Convolution::decodeLinkSetup(const uint8_t* in, uint8_t* out)
 	uint32_t n = 0U;
 	uint32_t index = 0U;
 	for (uint32_t i = 0U; i < 368U; i++) {
-		if (n == PUNCTURE_LIST_LINK_SETUP[index]) {
+		if (index < PUNCTURE_LIST_LINK_SETUP_COUNT && n == PUNCTURE_LIST_LINK_SETUP[index]) {
 			temp[n++] = 1U;
 			index++;
 		}
@@ -166,7 +166,7 @@ uint32_t CM17Convolution::decodeData(const uint8_t* in, uint8_t* out)
 	uint32_t n = 0U;
 	uint32_t index = 0U;
 	for (uint32_t i = 0U; i < 272U; i++) {
-		if (n == PUNCTURE_LIST_DATA[index]) {
+		if (index < PUNCTURE_LIST_DATA_COUNT && n == PUNCTURE_LIST_DATA[index]) {
 			temp[n++] = 1U;
 			index++;
 		}
@@ -192,6 +192,11 @@ void CM17Convolution::start()
 {
 	::memset(m_metrics1, 0x00U, NUM_OF_STATES * sizeof(uint16_t));
 	::memset(m_metrics2, 0x00U, NUM_OF_STATES * sizeof(uint16_t));
+
+	// The encoder always starts in state 0: make every other start state costly
+	// so the Viterbi decoder does not mis-correct errors in the first few bits.
+	for (uint32_t i = 1U; i < NUM_OF_STATES; i++)
+		m_metrics1[i] = 0x3FFFU;
 
 	m_oldMetrics = m_metrics1;
 	m_newMetrics = m_metrics2;

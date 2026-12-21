@@ -36,16 +36,45 @@ enum FlowControl { HardwareControl = 1 };
 SerialModem::SerialModem(QString mode)
 {
 	set_mode(mode);
-	m_dmrDelay = 0;
-	m_debug = false;
-	m_dmrColorCode = 1;
-	m_m17TXHang = 5;
-	m_ax25Enabled = false;
 }
 
 SerialModem::~SerialModem()
 {
-	m_serial->close();
+	if(m_modemtimer){
+		m_modemtimer->stop();	// child of this, deleted with us
+	}
+	if(!m_serial){
+		return;
+	}
+#ifdef Q_OS_ANDROID
+	// Shared singleton: only close it if this modem still owns the port.
+	if(AndroidSerialPort::GetInstance().isOwner(this)){
+		m_serial->close();
+		AndroidSerialPort::GetInstance().release(this);
+	}
+#else
+	m_serial->close();	// QSerialPort is our child and is deleted with us
+#endif
+}
+
+bool SerialModem::owns_port() const
+{
+	if(!m_serial){
+		return false;
+	}
+#ifdef Q_OS_ANDROID
+	return AndroidSerialPort::GetInstance().isOwner(this);
+#else
+	return true;
+#endif
+}
+
+void SerialModem::raw_write(const QByteArray &b)
+{
+	if(!owns_port()){
+		return;
+	}
+	m_serial->write(b);
 }
 
 void SerialModem::set_mode(QString m)
@@ -110,10 +139,16 @@ void SerialModem::set_modem_params(uint32_t baudrate, uint32_t rxfreq, uint32_t 
 void SerialModem::connect_to_serial(QString p)
 {
 #ifndef Q_OS_ANDROID
-		m_serial = new QSerialPort;
+	if(!m_serial){
+		m_serial = new QSerialPort(this);
+	}
 #else
-		m_serial = &AndroidSerialPort::GetInstance();
-        connect(m_serial, SIGNAL(device_ready()), this, SLOT(config_modem()));
+	m_serial = &AndroidSerialPort::GetInstance();
+	if(!AndroidSerialPort::GetInstance().isOwner(nullptr) && !AndroidSerialPort::GetInstance().isOwner(this)){
+		qDebug() << "SerialModem: USB serial port was in use by another device; taking it over";
+	}
+	AndroidSerialPort::GetInstance().claim(this);
+	connect(m_serial, SIGNAL(device_ready()), this, SLOT(config_modem()));
 #endif
 	m_serial->setPortName(p);
 	m_serial->setBaudRate(m_baudrate);
@@ -122,8 +157,10 @@ void SerialModem::connect_to_serial(QString p)
 	m_serial->setParity(QSerialPort::NoParity);
 
 	if (m_serial->open(QIODevice::ReadWrite)) {
-		m_modemtimer = new QTimer();
-		connect(m_modemtimer, SIGNAL(timeout()), this, SLOT(process_modem()));
+		if(!m_modemtimer){
+			m_modemtimer = new QTimer(this);
+			connect(m_modemtimer, SIGNAL(timeout()), this, SLOT(process_modem()));
+		}
 		m_modemtimer->start(19);
 #ifndef Q_OS_ANDROID
 		connect(m_serial, &QSerialPort::readyRead, this, &SerialModem::process_serial);
@@ -137,12 +174,15 @@ void SerialModem::connect_to_serial(QString p)
 
 void SerialModem::config_modem()
 {
+    if(!owns_port()){
+        return;
+    }
     QByteArray a;
     a.clear();
     a.append(MMDVM_FRAME_START);
     a.append(3);
     a.append(MMDVM_GET_VERSION);
-    m_serial->write(a);
+    raw_write(a);
 #ifdef DEBUGHW
     fprintf(stderr, "MODEMTX %d:%d:", a.size(), m_serialdata.size());
     for(int i = 0; i < a.size(); ++i){
@@ -159,6 +199,11 @@ void SerialModem::config_modem()
 
 void SerialModem::receive_serial(QByteArray d)
 {
+#ifdef Q_OS_ANDROID
+	if(!AndroidSerialPort::GetInstance().isOwner(this)){
+		return;	// bytes belong to the AMBE vocoder that now owns the port
+	}
+#endif
 	for(int i = 0; i < d.size(); i++){
 		m_serialdata.enqueue(d[i]);
 	}
@@ -166,6 +211,9 @@ void SerialModem::receive_serial(QByteArray d)
 
 void SerialModem::process_serial()
 {
+	if(!m_serial){
+		return;
+	}
 	QByteArray d = m_serial->readAll();
 
 	for(int i = 0; i < d.size(); i++){
@@ -186,62 +234,79 @@ void SerialModem::process_serial()
 
 void SerialModem::process_modem()
 {
-	QByteArray out;
+	// A modem that keeps talking while nothing reads it must not grow the queue forever.
+	static const int kMaxQueued = 16384;
+	while(m_serialdata.size() > kMaxQueued){
+		m_serialdata.dequeue();
+	}
+
+	// Resync: every MMDVM frame starts with 0xE0. A stray byte (modem boot noise,
+	// line errors) used to stop all RX for good.
+	while(!m_serialdata.isEmpty() && ((uint8_t)m_serialdata[0] != MMDVM_FRAME_START)){
+		m_serialdata.dequeue();
+	}
 
 	if(m_serialdata.size() < 3){
 		return;
 	}
 
-	if(((uint8_t)m_serialdata[0] == MMDVM_FRAME_START) && (m_serialdata.size() >= m_serialdata[1])){
-		const uint8_t r = (uint8_t)m_serialdata[2];
-		const uint8_t s = (uint8_t)m_serialdata[1];
+	// Frame: 0xE0, total length (unsigned, includes the 3 header bytes), type, payload.
+	const int s = (uint8_t)m_serialdata[1];
+	if(s < 3){
+		m_serialdata.dequeue();	// impossible length: drop this 0xE0 and resync next tick
+		return;
+	}
+	if(m_serialdata.size() < s){
+		return;	// wait for the rest of the frame
+	}
 
-		if(r == MMDVM_NAK){
-			qDebug() << "Received MMDVM_NAK";
-			for(int i = 0; i < s; ++i){
-				m_serialdata.dequeue();
-			}
-			if( (m_serialdata.size() > 3) && (m_serialdata[3] == 2) ){
+	QByteArray frame;
+	frame.reserve(s);
+	for(int i = 0; i < s; ++i){
+		frame.append(m_serialdata.dequeue());
+	}
+	const uint8_t r = (uint8_t)frame[2];
 
-			}
+	if(r == MMDVM_NAK){
+		qDebug() << "Received MMDVM_NAK";
+	}
+	else if(r == MMDVM_ACK){
+		qDebug() << "Received MMDVM_ACK";
+		if( (frame.size() > 3) && (frame[3] == MMDVM_SET_CONFIG) ){
+			emit connected(true);
 		}
-
-		else if(r == MMDVM_ACK){
-			qDebug() << "Received MMDVM_ACK";
-			if( (m_serialdata.size() > 3) && (m_serialdata[3] == 2) ){
-				emit connected(true);
+	}
+	else if(r == MMDVM_GET_VERSION){
+		if(frame.size() >= 4){
+			m_protocol = (uint8_t)frame[3];
+			m_version.clear();
+			const int desc_offset = (m_protocol == 2) ? 23 : 4;
+			for(int i = desc_offset; i < frame.size(); ++i){
+				m_version.append(frame[i]);
 			}
-			for(int i = 0; i < s; ++i){
-				m_serialdata.dequeue();
-			}
+			qDebug() << "MMDVM Protocol " << m_protocol << ": " << m_version;
 		}
-
-		else if(r == MMDVM_GET_VERSION){
-			if(m_serialdata.size() >= s){
-				m_protocol = m_serialdata[3];
-				m_version.clear();
-				uint8_t desc_offset = (m_protocol == 2) ? 23 : 4;
-
-				for(int i = 0; i < (s-desc_offset); ++i){
-					m_version.append(m_serialdata[desc_offset+i]);
-				}
-				qDebug() << "MMDVM Protocol " << m_protocol << ": " << m_version;
-			}
-			QThread::msleep(100);
+		// Same 100 ms gaps as before, without blocking the mode thread. Writes from
+		// the mode are held until SET_CONFIG has gone out so the byte order is unchanged.
+		const quint32 gen = ++m_configGen;
+		m_configPending = true;
+		QTimer::singleShot(100, this, [this, gen]() {
+			if(gen != m_configGen) return;
 			set_freq();
-			QThread::msleep(100);
-			set_config();
-			for(int i = 0; i < s; ++i){
-				m_serialdata.dequeue();
-			}
-		}
-
-		else if(m_serialdata.size() >= s){
-			for(int i = 0; i < s; ++i){
-				out.append(m_serialdata.dequeue());
-			}
-			emit modem_data_ready(out);
-		}
+			QTimer::singleShot(100, this, [this, gen]() {
+				if(gen != m_configGen) return;
+				set_config();
+				m_configPending = false;
+				const QList<QByteArray> pending = m_pendingWrites;
+				m_pendingWrites.clear();
+				for(const QByteArray &b : pending){
+					raw_write(b);
+				}
+			});
+		});
+	}
+	else{
+		emit modem_data_ready(frame);
 	}
 }
 
@@ -268,7 +333,7 @@ void SerialModem::set_freq()
 	out.append((pfreq >> 8) & 0xFFU);
 	out.append((pfreq >> 16) & 0xFFU);
 	out.append((pfreq >> 24) & 0xFFU);
-	m_serial->write(out);
+	raw_write(out);
 #ifdef DEBUGHW
 	fprintf(stderr, "MODEMTX %d:%d:", out.size(), m_serialdata.size());
 	for(int i = 0; i < out.size(); ++i){
@@ -295,6 +360,12 @@ void SerialModem::set_config()
 	}
 	else if(m_protocol == 2){
 		out.append(40U);
+	}
+	else{
+		// Without a known protocol version the frame would have no length byte.
+		qDebug() << "MMDVM: unsupported protocol version" << m_protocol << "- not sending SET_CONFIG";
+		emit connected(false);
+		return;
 	}
 
 	out.append(MMDVM_SET_CONFIG);
@@ -402,7 +473,7 @@ void SerialModem::set_config()
 		out.append('\00');
 	}
 
-	m_serial->write(out);
+	raw_write(out);
 #ifdef DEBUGHW
 	fprintf(stderr, "MODEMTX %d:%d:", out.size(), m_serialdata.size());
 	for(int i = 0; i < out.size(); ++i){
@@ -424,12 +495,16 @@ void SerialModem::set_mode(uint8_t m)
 	out.append(4);
 	out.append(MMDVM_SET_MODE);
 	out.append(m);
-	m_serial->write(out);
+	raw_write(out);
 }
 
 void SerialModem::write(QByteArray b)
 {
-	m_serial->write(b);
+	if(m_configPending){
+		m_pendingWrites.append(b);
+		return;
+	}
+	raw_write(b);
 #ifdef DEBUGHW
 	fprintf(stderr, "MODEMTX %d:%d:", b.size(), m_serialdata.size());
 	for(int i = 0; i < b.size(); ++i){

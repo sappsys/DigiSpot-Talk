@@ -53,7 +53,15 @@ QStringList AndroidSerialPort::discover_devices()
 
 	for (int i=0; i < size; ++i) {
 		jstring s = (jstring) env->GetObjectArrayElement(devices, i);
-		l.append(env->GetStringUTFChars(s, JNI_FALSE));
+		if (!s) {
+			continue;
+		}
+		const char *chars = env->GetStringUTFChars(s, nullptr);
+		if (chars) {
+			l.append(QString::fromUtf8(chars));
+			env->ReleaseStringUTFChars(s, chars);
+		}
+		env->DeleteLocalRef(s);
 	}
 	return l;
 }
@@ -138,11 +146,17 @@ QByteArray AndroidSerialPort::readAll()
 
 void AndroidSerialPort::java_data_received(JNIEnv *env, jobject, jbyteArray data)
 {
-	QByteArray r;
-	jboolean copy;
-	jsize s = env->GetArrayLength(data);
-	jbyte *p_data = env->GetByteArrayElements(data, &copy);
-	r.append((char *)p_data, s);
+	if (!data) {
+		return;
+	}
+	const jsize s = env->GetArrayLength(data);
+	if (s <= 0) {
+		return;
+	}
+	// Copy straight into a Qt buffer. GetByteArrayElements without a matching
+	// Release leaked a native copy of every USB packet.
+	QByteArray r(s, Qt::Uninitialized);
+	env->GetByteArrayRegion(data, 0, s, reinterpret_cast<jbyte *>(r.data()));
 	emit AndroidSerialPort::GetInstance().data_received(r);
 }
 

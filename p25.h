@@ -28,6 +28,10 @@ public:
 	~P25();
 	uint8_t * get_frame(uint8_t *ambe);
 private:
+	QByteArray padded_callsign() const;
+	// ~500 ms of IMBE (11 bytes per 20 ms frame).
+	static const int kRxCodecQueueMax = 11 * 25;
+	uint8_t m_p25step = 0;	// LDU superframe position in transmit() (was a function-local static)
 	int m_p25cnt;
 	uint8_t imbe[11U];
 	// last good IMBE frame, re-decoded for concealment when a network frame is late

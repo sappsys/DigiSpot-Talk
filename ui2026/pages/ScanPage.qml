@@ -93,15 +93,42 @@ Page {
 
     function formatAgo(sec) {
         var s = Math.max(0, sec | 0)
-        if (s < 60) return s + "s " + qsTr("ago")
+        if (s < 60) return qsTr("%1s ago").arg(s)
         var m = Math.floor(s / 60)
         var r = s % 60
-        return m + "m " + (r > 0 ? (r + "s ") : "") + qsTr("ago")
+        return r > 0 ? qsTr("%1m %2s ago").arg(m).arg(r) : qsTr("%1m ago").arg(m)
     }
 
+    // Search: normal substring across TG / name / callsign.
+    // Leading "^" → talkgroup ID prefix only, e.g. "^235" matches 2350 / 2351 but not names.
+    function matchesScanSearch(item, rawQuery) {
+        var raw = String(rawQuery || "").trim()
+        if (raw === "")
+            return true
+        if (!item)
+            return false
+        if (raw.charAt(0) === "^") {
+            var prefix = raw.substring(1).trim().toLowerCase()
+            if (prefix === "")
+                return true
+            return String(item.tgid || "").toLowerCase().indexOf(prefix) === 0
+        }
+        var q = raw.toLowerCase()
+        var tgStr = String(item.tgid || "").toLowerCase()
+        var tgName = String(item.tgName || "").toLowerCase()
+        var sCall = String(item.sourceCall || "").toLowerCase()
+        var sName = String(item.sourceName || "").toLowerCase()
+        var alias = String(item.talkerAlias || "").toLowerCase()
+        return tgStr.indexOf(q) >= 0 || tgName.indexOf(q) >= 0 ||
+               sCall.indexOf(q) >= 0 || sName.indexOf(q) >= 0 || alias.indexOf(q) >= 0
+    }
+
+    // Both filters depend on page.visible, so they cost nothing while Scan is off screen
+    // (hoseline pushes every ~800 ms) and re-evaluate once when the page is shown again.
     readonly property var filteredHoselineCalls: {
+        if (!page.visible) return []
         var src = (page.appState && page.appState.hoselineCalls) ? page.appState.hoselineCalls : []
-        var q = (page.searchQuery || "").trim().toLowerCase()
+        var q = page.searchQuery || ""
         var fMode = page.filterMode
         var out = []
         for (var i = 0; i < src.length; i++) {
@@ -109,38 +136,24 @@ Page {
             if (!item) continue
             if (fMode === "live" && !item.isLive) continue
             if (fMode === "fav" && !item.isFavourite) continue
-            if (q !== "") {
-                var tgStr = String(item.tgid || "").toLowerCase()
-                var tgName = String(item.tgName || "").toLowerCase()
-                var sCall = String(item.sourceCall || "").toLowerCase()
-                var sName = String(item.sourceName || "").toLowerCase()
-                var alias = String(item.talkerAlias || "").toLowerCase()
-                if (tgStr.indexOf(q) < 0 && tgName.indexOf(q) < 0 &&
-                    sCall.indexOf(q) < 0 && sName.indexOf(q) < 0 && alias.indexOf(q) < 0) {
-                    continue
-                }
-            }
+            if (!page.matchesScanSearch(item, q))
+                continue
             out.push(item)
         }
         return out
     }
 
     readonly property var filteredFavCalls: {
+        if (!page.visible) return []
         var src = (page.appState && page.appState.hoselineFavCalls) ? page.appState.hoselineFavCalls : []
-        var q = (page.searchQuery || "").trim().toLowerCase()
-        if (q === "") return src
+        var q = page.searchQuery || ""
+        if (String(q).trim() === "") return src
         var out = []
         for (var i = 0; i < src.length; i++) {
             var item = src[i]
             if (!item) continue
-            var tgStr = String(item.tgid || "").toLowerCase()
-            var tgName = String(item.tgName || "").toLowerCase()
-            var sCall = String(item.sourceCall || "").toLowerCase()
-            var sName = String(item.sourceName || "").toLowerCase()
-            if (tgStr.indexOf(q) >= 0 || tgName.indexOf(q) >= 0 ||
-                sCall.indexOf(q) >= 0 || sName.indexOf(q) >= 0) {
+            if (page.matchesScanSearch(item, q))
                 out.push(item)
-            }
         }
         return out
     }
@@ -458,17 +471,27 @@ Page {
                                         }
                                     }
 
+                                    function activate() {
+                                        if (!page.app || !page.appState) return
+                                        if (scanToggleBtn.isFavTab) {
+                                            page.app.setFavScanActive(!page.appState.favScanActive)
+                                        } else {
+                                            page.app.setAllScanActive(!page.appState.allScanActive)
+                                        }
+                                    }
+                                    Accessible.role: Accessible.Button
+                                    Accessible.name: scanToggleBtn.scanOn
+                                                     ? qsTr("Stop following")
+                                                     : (scanToggleBtn.isFavTab ? qsTr("Follow Favs") : qsTr("Follow Live"))
+                                    Accessible.onPressAction: scanToggleBtn.activate()
+
                                     MouseArea {
                                         anchors.fill: parent
+                                        // 36 px visual, 44 px touch target
+                                        anchors.topMargin: -4
+                                        anchors.bottomMargin: -4
                                         cursorShape: Qt.PointingHandCursor
-                                        onClicked: {
-                                            if (!page.app || !page.appState) return
-                                            if (scanToggleBtn.isFavTab) {
-                                                page.app.setFavScanActive(!page.appState.favScanActive)
-                                            } else {
-                                                page.app.setAllScanActive(!page.appState.allScanActive)
-                                            }
-                                        }
+                                        onClicked: scanToggleBtn.activate()
                                     }
                                 }
 
@@ -505,15 +528,22 @@ Page {
                                         }
                                     }
 
+                                    function activate() {
+                                        if (page.app) {
+                                            page.app.scanHopNext(page.activeTab === "favourites" || !!(page.appState && page.appState.favScanActive))
+                                        }
+                                    }
+                                    Accessible.role: Accessible.Button
+                                    Accessible.name: qsTr("Next live talkgroup")
+                                    Accessible.onPressAction: activate()
+
                                     MouseArea {
                                         id: nextMouse
                                         anchors.fill: parent
+                                        anchors.topMargin: -4
+                                        anchors.bottomMargin: -4
                                         cursorShape: Qt.PointingHandCursor
-                                        onClicked: {
-                                            if (page.app) {
-                                                page.app.scanHopNext(page.activeTab === "favourites" || !!(page.appState && page.appState.favScanActive))
-                                            }
-                                        }
+                                        onClicked: parent.activate()
                                     }
                                 }
 
@@ -549,17 +579,24 @@ Page {
                                         }
                                     }
 
+                                    function activate() {
+                                        if (page.app) {
+                                            page.app.setFavScanActive(false)
+                                            page.app.setAllScanActive(false)
+                                            page.app.quickSwitchToTalkgroup("4000", false)
+                                        }
+                                    }
+                                    Accessible.role: Accessible.Button
+                                    Accessible.name: qsTr("Unlink talkgroup")
+                                    Accessible.onPressAction: activate()
+
                                     MouseArea {
                                         id: unlinkMouse
                                         anchors.fill: parent
+                                        anchors.topMargin: -4
+                                        anchors.bottomMargin: -4
                                         cursorShape: Qt.PointingHandCursor
-                                        onClicked: {
-                                            if (page.app) {
-                                                page.app.setFavScanActive(false)
-                                                page.app.setAllScanActive(false)
-                                                page.app.quickSwitchToTalkgroup("4000", false)
-                                            }
-                                        }
+                                        onClicked: parent.activate()
                                     }
                                 }
                             }
@@ -594,8 +631,10 @@ Page {
                             Layout.fillWidth: true
                             Layout.minimumWidth: 80
                             placeholderText: page.activeTab === "favourites"
-                                             ? qsTr("Search favourite TGs or type TG ID to add…")
-                                             : qsTr("Search TG number, name, country or callsign…")
+                                             ? (page.compact ? qsTr("Search or TG ID to pin")
+                                                             : qsTr("Search, or type a TG ID to pin (^235 = prefix)"))
+                                             : (page.compact ? qsTr("TG, name, call, ^235")
+                                                             : qsTr("Search TG, name, call (^235 = prefix)"))
                             inputMethodHints: Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
                             rightPadding: clearSearchBtn.visible ? 34 : 12
                             onTextChanged: page.searchQuery = text
@@ -766,9 +805,15 @@ Page {
                                 id: cardTapMouse
                                 anchors.fill: parent
                                 cursorShape: Qt.PointingHandCursor
+                                // Rows are rewritten in place as the list re-sorts every ~800 ms:
+                                // act on the talkgroup that was under the finger at press time.
+                                property string pressedTg: ""
+                                onPressed: pressedTg = String(tgCard.tgid)
                                 onClicked: {
+                                    var tg = pressedTg !== "" ? pressedTg : String(tgCard.tgid)
+                                    pressedTg = ""
                                     if (page.app) {
-                                        page.app.quickSwitchToTalkgroup(String(tgCard.tgid), false)
+                                        page.app.quickSwitchToTalkgroup(tg, false)
                                     }
                                 }
                             }
@@ -865,13 +910,26 @@ Page {
                                             color: tgCard.isFav ? t.warning : t.textMuted
                                         }
 
+                                        Accessible.role: Accessible.Button
+                                        Accessible.name: tgCard.isFav
+                                                         ? qsTr("Unpin talkgroup %1").arg(tgCard.tgid)
+                                                         : qsTr("Pin talkgroup %1").arg(tgCard.tgid)
+                                        Accessible.onPressAction: {
+                                            if (page.app) page.app.toggleFavouriteTalkgroup(String(tgCard.tgid))
+                                        }
+
                                         MouseArea {
                                             anchors.fill: parent
-                                            anchors.margins: -4
+                                            // 28 px visual, 44 px touch target
+                                            anchors.margins: -8
                                             cursorShape: Qt.PointingHandCursor
+                                            property string pressedTg: ""
+                                            onPressed: pressedTg = String(tgCard.tgid)
                                             onClicked: {
+                                                var tg = pressedTg !== "" ? pressedTg : String(tgCard.tgid)
+                                                pressedTg = ""
                                                 if (page.app) {
-                                                    page.app.toggleFavouriteTalkgroup(String(tgCard.tgid))
+                                                    page.app.toggleFavouriteTalkgroup(tg)
                                                 }
                                             }
                                         }
@@ -956,13 +1014,28 @@ Page {
                                             }
                                         }
 
+                                        Accessible.role: Accessible.Button
+                                        Accessible.name: qsTr("%1 talkgroup %2").arg(page.tuneLabel(tgCard.isTuned)).arg(tgCard.tgid)
+                                        Accessible.onPressAction: {
+                                            if (page.app) page.app.quickSwitchToTalkgroup(String(tgCard.tgid), false)
+                                        }
+
                                         MouseArea {
                                             id: tuneMouse
                                             anchors.fill: parent
+                                            // 28 px visual, 44 px touch target
+                                            anchors.topMargin: -8
+                                            anchors.bottomMargin: -8
+                                            anchors.leftMargin: -4
+                                            anchors.rightMargin: -4
                                             cursorShape: Qt.PointingHandCursor
+                                            property string pressedTg: ""
+                                            onPressed: pressedTg = String(tgCard.tgid)
                                             onClicked: {
+                                                var tg = pressedTg !== "" ? pressedTg : String(tgCard.tgid)
+                                                pressedTg = ""
                                                 if (page.app) {
-                                                    page.app.quickSwitchToTalkgroup(String(tgCard.tgid), false)
+                                                    page.app.quickSwitchToTalkgroup(tg, false)
                                                 }
                                             }
                                         }
@@ -971,6 +1044,18 @@ Page {
                             }
                         }
                     }
+                }
+
+                // The live grid stops at liveCardCap cards; say so instead of cutting silently.
+                Label {
+                    Layout.fillWidth: true
+                    visible: page.filteredHoselineCalls.length > page.liveCardCap
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.WordWrap
+                    text: qsTr("Showing %1 of %2. Refine your search (try ^235 for a TG prefix).")
+                          .arg(page.liveCardCap).arg(page.filteredHoselineCalls.length)
+                    font.pixelSize: t.fsCaption
+                    color: t.textMuted
                 }
             }
 
@@ -1096,12 +1181,12 @@ Page {
 
                             Repeater {
                                 model: [
-                                    { tg: "91",   label: "TG 91 • World-wide" },
-                                    { tg: "93",   label: "TG 93 • North America" },
-                                    { tg: "92",   label: "TG 92 • Europe" },
-                                    { tg: "3100", label: "TG 3100 • USA" },
-                                    { tg: "404",  label: "TG 404 • India" },
-                                    { tg: "235",  label: "TG 235 • UK" }
+                                    { tg: "91",   label: qsTr("TG 91 • World-wide") },
+                                    { tg: "93",   label: qsTr("TG 93 • North America") },
+                                    { tg: "92",   label: qsTr("TG 92 • Europe") },
+                                    { tg: "3100", label: qsTr("TG 3100 • USA") },
+                                    { tg: "404",  label: qsTr("TG 404 • India") },
+                                    { tg: "235",  label: qsTr("TG 235 • UK") }
                                 ]
                                 delegate: Rectangle {
                                     required property var modelData
@@ -1132,8 +1217,15 @@ Page {
                                         }
                                     }
 
+                                    Accessible.role: Accessible.Button
+                                    Accessible.name: qsTr("Pin %1").arg(modelData.label)
+                                    Accessible.onPressAction: if (page.app) page.app.addFavouriteTalkgroup(modelData.tg)
+
                                     MouseArea {
                                         anchors.fill: parent
+                                        // 30 px visual, 44 px touch target (Flow spacing absorbs the overlap)
+                                        anchors.topMargin: -7
+                                        anchors.bottomMargin: -7
                                         cursorShape: Qt.PointingHandCursor
                                         onClicked: if (page.app) page.app.addFavouriteTalkgroup(modelData.tg)
                                     }
@@ -1189,9 +1281,13 @@ Page {
                                 id: favCardTapMouse
                                 anchors.fill: parent
                                 cursorShape: Qt.PointingHandCursor
+                                property string pressedTg: ""
+                                onPressed: pressedTg = String(favCard.tgid)
                                 onClicked: {
+                                    var tg = pressedTg !== "" ? pressedTg : String(favCard.tgid)
+                                    pressedTg = ""
                                     if (page.app) {
-                                        page.app.quickSwitchToTalkgroup(String(favCard.tgid), false)
+                                        page.app.quickSwitchToTalkgroup(tg, false)
                                     }
                                 }
                             }
@@ -1278,8 +1374,9 @@ Page {
                                         }
                                     }
 
-                                    // Unpin / Unstar button (28pt minimum tap target)
+                                    // Unpin / Unstar button: 30 px visual, 44 px touch target
                                     ToolButton {
+                                        id: unpinBtn
                                         implicitWidth: 30
                                         implicitHeight: 30
                                         padding: 0
@@ -1287,11 +1384,23 @@ Page {
                                         font.family: "FontAwesome"
                                         font.pixelSize: 13
                                         palette.buttonText: t.warning
-                                        Accessible.name: qsTr("Remove from favourites")
+                                        Accessible.name: qsTr("Remove talkgroup %1 from favourites").arg(favCard.tgid)
+                                        property string pressedTg: ""
+                                        onPressed: pressedTg = String(favCard.tgid)
                                         onClicked: {
+                                            var tg = pressedTg !== "" ? pressedTg : String(favCard.tgid)
+                                            pressedTg = ""
                                             if (page.app) {
-                                                page.app.removeFavouriteTalkgroup(String(favCard.tgid))
+                                                page.app.removeFavouriteTalkgroup(tg)
                                             }
+                                        }
+                                        MouseArea {
+                                            // Widen the hit area without changing the 30 px layout slot.
+                                            anchors.fill: parent
+                                            anchors.margins: -7
+                                            cursorShape: Qt.PointingHandCursor
+                                            onPressed: (mouse) => { unpinBtn.pressedTg = String(favCard.tgid); mouse.accepted = true }
+                                            onClicked: unpinBtn.clicked()
                                         }
                                     }
                                 }
@@ -1354,13 +1463,28 @@ Page {
                                             }
                                         }
 
+                                        Accessible.role: Accessible.Button
+                                        Accessible.name: qsTr("%1 talkgroup %2").arg(page.tuneLabel(favCard.isTuned)).arg(favCard.tgid)
+                                        Accessible.onPressAction: {
+                                            if (page.app) page.app.quickSwitchToTalkgroup(String(favCard.tgid), false)
+                                        }
+
                                         MouseArea {
                                             id: favTuneMouse
                                             anchors.fill: parent
+                                            // 30 px visual, 44 px touch target
+                                            anchors.topMargin: -7
+                                            anchors.bottomMargin: -7
+                                            anchors.leftMargin: -4
+                                            anchors.rightMargin: -4
                                             cursorShape: Qt.PointingHandCursor
+                                            property string pressedTg: ""
+                                            onPressed: pressedTg = String(favCard.tgid)
                                             onClicked: {
+                                                var tg = pressedTg !== "" ? pressedTg : String(favCard.tgid)
+                                                pressedTg = ""
                                                 if (page.app) {
-                                                    page.app.quickSwitchToTalkgroup(String(favCard.tgid), false)
+                                                    page.app.quickSwitchToTalkgroup(tg, false)
                                                 }
                                             }
                                         }

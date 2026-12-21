@@ -162,8 +162,12 @@ private:
         int expectedBlocks { 0 };
         int receivedBlocks { 0 };
         uint64_t seenDbsnLo { 0 };
-        uint64_t seenDbsnHi { 0 };
+        uint64_t seenDbsnHi { 0 };   // DBSNs received with a valid CRC9
         QByteArray buffer;
+        // Confirmed data: DBSN and CRC9 result of each block in buffer, in arrival order,
+        // so a later good copy can replace a block that failed CRC9.
+        QVector<uint8_t> blockDbsn;
+        QVector<bool> blockCrcOk;
         qint64 lastActivityMs { 0 };
     };
 

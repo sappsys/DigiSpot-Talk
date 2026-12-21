@@ -20,7 +20,10 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QGuiApplication>
+#include <QHash>
+#include <QSet>
 #include <QPointer>
 #include <QProcess>
 #include <QSettings>
@@ -37,6 +40,12 @@
 #endif
 
 namespace {
+
+const QStringList kSecretKeys = {
+    QStringLiteral("BMPASSWORD"),
+    QStringLiteral("TGIFPASSWORD"),
+    QStringLiteral("ASLPASSWORD"),
+};
 
 bool looksLikeSettings(const QStringList &keys)
 {
@@ -56,19 +65,175 @@ bool looksLikeSettings(const QStringList &keys)
     return false;
 }
 
-bool applySettingsMerge(QSettings *dest, const QString &path)
+enum class KeyKind { Text, Bool, Number, List };
+
+// Every key this app writes to the settings file. A restore only imports these (plus keys
+// this install already has), each checked for its type, so a shared "settings file" cannot
+// plant arbitrary keys. Passwords are handled separately (kSecretKeys).
+const QHash<QString, KeyKind> &knownKeys()
 {
+    static const QHash<QString, KeyKind> keys = [] {
+        QHash<QString, KeyKind> k;
+        for (const char *key : {"MODE", "REFHOST", "DCSHOST", "XRFHOST", "YSFHOST", "FCSHOST", "DMRHOST",
+                                "P25HOST", "NXDNHOST", "M17HOST", "IAXHOST", "MODULE", "CALLSIGN", "DMRLAT",
+                                "DMRLONG", "DMRLOC", "DMRDESC", "DMRURL", "DMRPKGID", "DMROPTS", "MYCALL",
+                                "URCALL", "RPTR1", "RPTR2", "USRTXT", "LOCALHOSTS", "PLAYBACK", "CAPTURE",
+                                "TRANSCRIPTION_ENGINE", "TRANSCRIPTION_LANGUAGE", "TRANSCRIPTION_MODEL"})
+            k.insert(QString::fromLatin1(key), KeyKind::Text);
+        for (const char *key : {"IPV6", "TXTOGGLE", "BM_ODTP", "XRF2REF", "ModemTxInvert", "ModemRxInvert",
+                                "ModemPTTInvert", "REPLAY_ENABLED", "REPLAY_ENABLED_CHOICE", "REPLAY_RECORD_TX",
+                                "TRANSCRIPTION_ENABLED", "TRANSCRIPTION_LOG_ENABLED", "DMR_SMS_CSBK",
+                                "AUDIO_VOICE_ISOLATION", "AUDIO_RX_CLEAN", "AUDIO_HD_UPSCALE", "AUDIO_TX_ENHANCE"})
+            k.insert(QString::fromLatin1(key), KeyKind::Bool);
+        for (const char *key : {"DMRID", "ESSID", "DMRTGID", "DMRFREQ", "DMRSWID", "TXTIMEOUT", "ModemRxFreq",
+                                "ModemTxFreq", "ModemRxOffset", "ModemTxOffset", "ModemRxDCOffset",
+                                "ModemTxDCOffset", "ModemRxLevel", "ModemTxLevel", "ModemRFLevel", "ModemTxDelay",
+                                "ModemCWIdTxLevel", "ModemDstarTxLevel", "ModemDMRTxLevel", "ModemYSFTxLevel",
+                                "ModemP25TxLevel", "ModemNXDNTxLevel", "ModemBaud", "ModemM17CAN",
+                                "AUDIO_NR_MODE", "AUDIO_SPK_PREAMP_DB", "AUDIO_RX_JITTER_MS",
+                                "REPLAY_STORAGE_MB", "REPLAY_MAX_OVER_SEC", "DMR_SMS_FORMAT"})
+            k.insert(QString::fromLatin1(key), KeyKind::Number);
+        for (const char *key : {"RECENT_TGIDS", "FAVOURITE_TGIDS"})
+            k.insert(QString::fromLatin1(key), KeyKind::List);
+        return k;
+    }();
+    return keys;
+}
+
+// Groups written by QML Settings ("qso", "ui2026") and the recent/favourite TG store.
+bool isKnownGroupKey(const QString &key)
+{
+    return key.startsWith(QLatin1String("qso/")) || key.startsWith(QLatin1String("ui2026/"))
+        || key.startsWith(QLatin1String("RecentTGIDs/"));
+}
+
+bool valueFits(KeyKind kind, const QVariant &value)
+{
+    if (value.metaType().id() == QMetaType::QStringList)
+        return kind == KeyKind::List || kind == KeyKind::Text;   // INI splits unquoted commas
+    const QString text = value.toString();
+    if (text.size() > 8192 || text.contains(QChar('\0')))
+        return false;
+    switch (kind) {
+    case KeyKind::Bool: {
+        const QString t = text.trimmed().toLower();
+        return t == QLatin1String("true") || t == QLatin1String("false") || t == QLatin1String("1") || t == QLatin1String("0");
+    }
+    case KeyKind::Number: {
+        bool ok = false;
+        text.trimmed().toDouble(&ok);
+        return ok || text.trimmed().isEmpty();
+    }
+    case KeyKind::List:
+    case KeyKind::Text:
+        return true;
+    }
+    return false;
+}
+
+QString incomingSecret(QSettings &incoming, const QString &rawKey, bool *present)
+{
+    const QString b64Key = rawKey + QStringLiteral("_B64");
+    *present = false;
+    if (incoming.contains(b64Key)) {
+        const QByteArray b64 = incoming.value(b64Key).toString().trimmed().toLatin1();
+        if (!b64.isEmpty()) {
+            *present = true;
+            return QString::fromUtf8(QByteArray::fromBase64(b64));
+        }
+    }
+    if (incoming.contains(rawKey)) {
+        *present = true;
+        const QVariant raw = incoming.value(rawKey);
+        return raw.metaType().id() == QMetaType::QStringList ? raw.toStringList().join(QLatin1Char(','))
+                                                             : raw.toString().trimmed();
+    }
+    return QString();
+}
+
+struct MergeResult {
+    bool ok = false;
+    int skipped = 0;
+    int customHosts = 0;
+};
+
+MergeResult applySettingsMerge(QSettings *dest, const QString &path)
+{
+    MergeResult result;
     QSettings incoming(path, QSettings::IniFormat);
     incoming.sync();
     const QStringList keys = incoming.allKeys();
     if (incoming.status() != QSettings::NoError || !looksLikeSettings(keys))
-        return false;
+        return result;
+    const QStringList destKeys = dest->allKeys();
+    const QSet<QString> existing(destKeys.cbegin(), destKeys.cend());
     // Keep keys this version already has. The file only overwrites keys it contains.
-    for (const QString &key : keys)
-        dest->setValue(key, incoming.value(key));
+    for (const QString &key : keys) {
+        bool secretKey = false;
+        for (const QString &secret : kSecretKeys) {
+            if (key == secret || key.startsWith(secret + QLatin1Char('_')))
+                secretKey = true;
+        }
+        if (secretKey)
+            continue;
+        const QVariant value = incoming.value(key);
+        const auto known = knownKeys().constFind(key);
+        bool accept = false;
+        if (known != knownKeys().constEnd())
+            accept = valueFits(known.value(), value);
+        else if (isKnownGroupKey(key) || existing.contains(key))
+            accept = valueFits(KeyKind::Text, value);
+        if (!accept) {
+            ++result.skipped;
+            qWarning() << "Settings restore: skipped unexpected key" << key;
+            continue;
+        }
+        dest->setValue(key, value);
+    }
+    // Passwords: one consistent plain pair per secret. Any device-bound _SEC token on this
+    // install is dropped so the restored value wins; process_settings() re-protects it on start.
+    for (const QString &secret : kSecretKeys) {
+        bool present = false;
+        const QString value = incomingSecret(incoming, secret, &present);
+        if (!present)
+            continue;
+        dest->remove(secret + QStringLiteral("_SEC"));
+        if (value.isEmpty()) {
+            dest->remove(secret);
+            dest->remove(secret + QStringLiteral("_B64"));
+        } else {
+            dest->setValue(secret, value);
+            dest->setValue(secret + QStringLiteral("_B64"), QString::fromLatin1(value.toUtf8().toBase64()));
+        }
+    }
+    if (incoming.contains(QStringLiteral("LOCALHOSTS"))) {
+        const QVariant hosts = incoming.value(QStringLiteral("LOCALHOSTS"));
+        const QString text = hosts.metaType().id() == QMetaType::QStringList ? hosts.toStringList().join(QLatin1Char(','))
+                                                                             : hosts.toString();
+        for (const QString &line : text.split(QLatin1Char('\n'))) {
+            if (!line.trimmed().isEmpty())
+                ++result.customHosts;
+        }
+    }
     dest->sync();
-    return true;
+    result.ok = dest->status() == QSettings::NoError;
+    return result;
 }
+
+QString restoredMessage(const MergeResult &r)
+{
+    QString text = QStringLiteral("Restored. Settings already in this version were kept.");
+    if (r.customHosts > 0)
+        text += QStringLiteral(" The file added %1 custom host entr%2: check them under Custom hosts.")
+                    .arg(r.customHosts).arg(r.customHosts == 1 ? QStringLiteral("y") : QStringLiteral("ies"));
+    if (r.skipped > 0)
+        text += QStringLiteral(" %1 unrecognised entr%2 ignored.")
+                    .arg(r.skipped).arg(r.skipped == 1 ? QStringLiteral("y was") : QStringLiteral("ies were"));
+    return text + QStringLiteral(" Starting the app again.");
+}
+
+const QString kExportNotice = QStringLiteral(
+    "Exported a copy. It includes your saved passwords in readable form, so keep it private. The settings in the app are unchanged.");
 
 void restartApplication()
 {
@@ -160,41 +325,61 @@ bool beginPicker(DroidStar *self, int gen, const QString &mode, const QString &p
 
 } // namespace
 
+// Builds a portable copy of the settings. Passwords are written as plain BMPASSWORD /
+// BMPASSWORD_B64 pairs: the protected _SEC tokens only open on this device, so a backup
+// holding them would restore without passwords. The live settings file is never modified.
+bool DroidStar::write_settings_export(const QString &path)
+{
+    m_settings->sync();
+    const QStringList keys = m_settings->allKeys();
+    if (keys.isEmpty())
+        return false;
+    QFile::remove(path);
+    {
+        QSettings out(path, QSettings::IniFormat);
+        for (const QString &key : keys) {
+            if (key.endsWith(QLatin1String("_SEC")))
+                continue;
+            out.setValue(key, m_settings->value(key));
+        }
+        const QList<QPair<QString, QString>> secrets = {
+            { QStringLiteral("BMPASSWORD"), m_bm_password },
+            { QStringLiteral("TGIFPASSWORD"), m_tgif_password },
+            { QStringLiteral("ASLPASSWORD"), m_asl_password },
+        };
+        for (const auto &secret : secrets) {
+            if (secret.second.isEmpty()) {
+                out.remove(secret.first);
+                out.remove(secret.first + QStringLiteral("_B64"));
+            } else {
+                out.setValue(secret.first, secret.second);
+                out.setValue(secret.first + QStringLiteral("_B64"), QString::fromLatin1(secret.second.toUtf8().toBase64()));
+            }
+        }
+        out.sync();
+        if (out.status() != QSettings::NoError)
+            return false;
+    }
+    return QFileInfo(path).size() > 0;
+}
+
 void DroidStar::save_config()
 {
 #ifdef Q_OS_ANDROID
-    // Read the settings file in place. Export must not rewrite or replace it.
-    QFile source(m_settings->fileName());
-    if (!source.open(QIODevice::ReadOnly)) {
-        emit config_transfer(QStringLiteral("failed"), QStringLiteral("Could not read the settings file."));
-        return;
-    }
-    const QByteArray bytes = source.readAll();
-    source.close();
-    if (bytes.isEmpty()) {
+    const QString path = transferPath(QStringLiteral("droidstar-export.conf"));
+    if (!write_settings_export(path)) {
+        QFile::remove(path);
         emit config_transfer(QStringLiteral("failed"), QStringLiteral("There are no settings to export yet."));
         return;
     }
-    const QString path = transferPath(QStringLiteral("droidstar-export.conf"));
-    QFile out(path);
-    if (!out.open(QIODevice::WriteOnly | QIODevice::Truncate) || out.write(bytes) != bytes.size()) {
-        emit config_transfer(QStringLiteral("failed"), QStringLiteral("Could not read the settings file."));
-        return;
-    }
-    out.close();
-    if (!start_config_picker(QStringLiteral("export"), path))
+    if (!start_config_picker(QStringLiteral("export"), path)) {
+        QFile::remove(path);
         emit config_transfer(QStringLiteral("failed"), QStringLiteral("Could not open the file picker."));
+    }
 #elif defined(Q_OS_IOS)
     emit config_transfer(QStringLiteral("failed"), QStringLiteral("Settings export is available on the Android and Windows builds."));
 #else
-    QFile source(m_settings->fileName());
-    if (!source.open(QIODevice::ReadOnly)) {
-        emit config_transfer(QStringLiteral("failed"), QStringLiteral("Could not read the settings file."));
-        return;
-    }
-    const QByteArray bytes = source.readAll();
-    source.close();
-    if (bytes.isEmpty()) {
+    if (m_settings->allKeys().isEmpty()) {
         emit config_transfer(QStringLiteral("failed"), QStringLiteral("There are no settings to export yet."));
         return;
     }
@@ -209,13 +394,11 @@ void DroidStar::save_config()
         emit config_transfer(QStringLiteral("cancelled"), QString());
         return;
     }
-    QFile out(dest);
-    if (!out.open(QIODevice::WriteOnly | QIODevice::Truncate) || out.write(bytes) != bytes.size()) {
+    if (!write_settings_export(dest)) {
         emit config_transfer(QStringLiteral("failed"), QStringLiteral("Could not write the settings file."));
         return;
     }
-    emit config_transfer(QStringLiteral("saved"),
-                         QStringLiteral("Exported a copy. The settings in the app are unchanged."));
+    emit config_transfer(QStringLiteral("saved"), kExportNotice);
 #endif
 }
 
@@ -239,12 +422,12 @@ void DroidStar::restore_config()
         emit config_transfer(QStringLiteral("cancelled"), QString());
         return;
     }
-    if (!applySettingsMerge(m_settings, path)) {
+    const MergeResult merged = applySettingsMerge(m_settings, path);
+    if (!merged.ok) {
         emit config_transfer(QStringLiteral("failed"), QStringLiteral("That file is not a DroidStar settings file."));
         return;
     }
-    emit config_transfer(QStringLiteral("restored"),
-                         QStringLiteral("Restored. Settings already in this version were kept. Starting the app again."));
+    emit config_transfer(QStringLiteral("restored"), restoredMessage(merged));
     restartApplication();
 #endif
 }
@@ -254,14 +437,19 @@ void DroidStar::complete_config_transfer(int gen, bool ok, const QString &kind)
     if (gen != m_configTransferGen || !m_configPickerOpen)
         return;
     m_configPickerOpen = false;
+    const bool exporting = kind == QLatin1String("export") || m_configTransferMode != QLatin1String("import");
+    if (exporting) {
+        // The cache copy holds readable passwords: never leave it behind.
+        QFile::remove(m_configTransferPath);
+    }
     if (kind == QLatin1String("cancel")) {
+        QFile::remove(m_configTransferPath);
         emit config_transfer(QStringLiteral("cancelled"), QString());
         return;
     }
-    if (kind == QLatin1String("export") || m_configTransferMode != QLatin1String("import")) {
+    if (exporting) {
         emit config_transfer(ok ? QStringLiteral("saved") : QStringLiteral("failed"),
-                             ok ? QStringLiteral("Exported a copy. The settings in the app are unchanged.")
-                                : QStringLiteral("Could not write the settings file."));
+                             ok ? kExportNotice : QStringLiteral("Could not write the settings file."));
         return;
     }
     if (!ok) {
@@ -269,13 +457,13 @@ void DroidStar::complete_config_transfer(int gen, bool ok, const QString &kind)
         return;
     }
 
-    const bool applied = applySettingsMerge(m_settings, m_configTransferPath);
+    const MergeResult merged = applySettingsMerge(m_settings, m_configTransferPath);
     QFile::remove(m_configTransferPath);
-    if (!applied) {
+    if (!merged.ok) {
         emit config_transfer(QStringLiteral("failed"), QStringLiteral("That file is not a DroidStar settings file."));
         return;
     }
-    emit config_transfer(QStringLiteral("restored"), QStringLiteral("Restored. Settings already in this version were kept. Starting the app again."));
+    emit config_transfer(QStringLiteral("restored"), restoredMessage(merged));
     restartApplication();
 }
 
@@ -297,6 +485,8 @@ bool DroidStar::start_config_picker(const QString &mode, const QString &path)
             if (!m_configPickerOpen || m_configTransferGen != gen)
                 return;
             m_configPickerOpen = false;
+            if (m_configTransferMode == QLatin1String("export"))
+                QFile::remove(m_configTransferPath);
             emit config_transfer(QStringLiteral("cancelled"), QString());
         });
     });

@@ -21,6 +21,7 @@
 #include <QObject>
 #include <QJsonArray>
 #include <QHash>
+#include <QSet>
 #include <QMutex>
 #include <QThreadPool>
 #include <functional>
@@ -54,6 +55,8 @@ private:
     QString lastSavedFilePath;
     mutable QMutex m_mutex;
     mutable QHash<QString, QJsonArray> m_cache;
+    // Logs that exist but could not be read or moved aside; saving over them would lose them.
+    mutable QSet<QString> m_unreadable;
     // Single-threaded pool: async saves run strictly in submission order (an older snapshot can
     // never overwrite a newer one) and the destructor drains it before the members above go away.
     // Must stay the last member so it is destroyed first.

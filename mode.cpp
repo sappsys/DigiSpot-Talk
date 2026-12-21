@@ -259,7 +259,11 @@ void Mode::begin_connect()
     // No serial AMBE hardware on iOS: a stale vocoder setting must not leave us in CONNECTING forever.
     m_vocoder.clear();
 #endif
-    if((m_vocoder != "") && (m_mode != "M17")){
+    // The serial AMBE vocoders (DV3000/ThumbDV/DV Dongle) only carry AMBE codecs. P25 (IMBE),
+    // M17 (Codec2) and IAX (analog/ulaw) always use software audio; creating SerialAMBE for them
+    // left the mode stuck in CONNECTING (ambedev_ready never fires) and crashed on teardown.
+    const bool hwVocoderCapable = (m_mode != "M17") && (m_mode != "P25") && (m_mode != "IAX");
+    if((m_vocoder != "") && hwVocoderCapable){
         m_hwrx = true;
         m_hwtx = true;
         m_modeinfo.hw_vocoder_loaded = true;
@@ -308,6 +312,77 @@ void Mode::host_lookup()
     else{
         QHostInfo::lookupHost(m_modeinfo.host, this, SLOT(hostname_lookup(QHostInfo)));
     }
+}
+
+void Mode::link_start_connect(const QByteArray &packet)
+{
+    m_link_connect_packet = packet;
+    m_link_retries = 0;
+    m_link_missed = 0;
+    if (m_udp && !m_address.isNull()) {
+        m_udp->writeDatagram(m_link_connect_packet, m_address, m_modeinfo.port);
+    }
+    if (!m_link_retry_timer) {
+        m_link_retry_timer = new QTimer(this);
+        connect(m_link_retry_timer, SIGNAL(timeout()), this, SLOT(link_connect_retry()));
+    }
+    m_link_retry_timer->start(kLinkRetryIntervalMs);
+}
+
+void Mode::link_stop_retry()
+{
+    if (m_link_retry_timer) {
+        m_link_retry_timer->stop();
+    }
+}
+
+void Mode::link_connect_retry()
+{
+    if (m_modeinfo.status != CONNECTING) {
+        link_stop_retry();
+        return;
+    }
+    if (++m_link_retries > kLinkMaxConnectRetries) {
+        link_lost(QString("%1: no reply from %2:%3").arg(m_mode, m_modeinfo.host).arg(m_modeinfo.port));
+        return;
+    }
+    if (m_udp && !m_address.isNull() && !m_link_connect_packet.isEmpty()) {
+        qDebug() << m_mode << "connect retry" << m_link_retries;
+        m_udp->writeDatagram(m_link_connect_packet, m_address, m_modeinfo.port);
+    }
+}
+
+bool Mode::link_ping_tick()
+{
+    if (m_modeinfo.status != CONNECTED_RW && m_modeinfo.status != CONNECTED_RO) {
+        return true;
+    }
+    const int interval = (m_ping_timer && m_ping_timer->interval() > 0) ? m_ping_timer->interval() : 5000;
+    const int limit = qMax(4, (kLinkSilenceLimitMs + interval - 1) / interval);
+    if (++m_link_missed > limit) {
+        link_lost(QString("%1: reflector %2 stopped responding").arg(m_mode, m_modeinfo.host));
+        return false;
+    }
+    return true;
+}
+
+void Mode::link_lost(const QString &why)
+{
+    link_stop_retry();
+    if (m_ping_timer) {
+        m_ping_timer->stop();
+    }
+    m_modeinfo.status = TIMEOUT;
+    emit update_log(why);
+    emit update(m_modeinfo);
+}
+
+void Mode::link_dns_failed()
+{
+    link_stop_retry();
+    m_modeinfo.status = DISCONNECTED;
+    emit update_log(QString("%1: DNS lookup failed for host %2").arg(m_mode, m_modeinfo.host));
+    emit update(m_modeinfo);
 }
 
 void Mode::toggle_tx(bool tx)
@@ -472,4 +547,18 @@ void Mode::deleteLater()
 #endif
     m_modeinfo.count = 0;
     QObject::deleteLater();
+}
+
+void Mode::set_audio_device(const QString &device, bool output)
+{
+    if (output)
+        m_audioout = device;
+    else
+        m_audioin = device;
+    if (m_audio) {
+        if (output)
+            m_audio->setOutputDevice(device);
+        else
+            m_audio->setInputDevice(device);
+    }
 }

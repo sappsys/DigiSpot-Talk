@@ -202,6 +202,8 @@ private:
     void initCaptureSource();
     bool matchesSelectedDevice(const QAudioDevice &dev, const QString &selected);
     void ensurePlaybackRunning();
+    void start_playback_sink();
+    void close_draining_over();
     void playPcm8kToDevice(const int16_t *pcm, size_t s);
     void resetRxJitter();
     void finish_stop_playback();
@@ -221,6 +223,7 @@ private:
     bool m_rxJitterDraining { false };
     int m_rxJitterUnderrunTicks { 0 };
     int m_rxJitterAppliedTargetSamples { -1 };
+    int m_rxSinkFullTicks { 0 };
 
     float m_audio_out_temp_buf[320];
     float *m_audio_out_temp_buf_p;

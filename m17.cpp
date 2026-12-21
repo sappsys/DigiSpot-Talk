@@ -223,6 +223,10 @@ void M17::process_udp()
 
 	buf.resize(m_udp->pendingDatagramSize());
 	m_udp->readDatagram(buf.data(), buf.size(), &sender, &senderPort);
+	if(!is_from_peer(sender, senderPort)){
+		return; // not our reflector: never let a third party drive state or inject audio
+	}
+	link_rx_ok();
 
     if(m_debug){
         QDebug debug = qDebug();
@@ -235,12 +239,14 @@ void M17::process_udp()
     }
 	if((m_modeinfo.status != CONNECTED_RW) && (buf.size() == 4) && (::memcmp(buf.data(), "NACK", 4U) == 0)){
 		m_modeinfo.status = DISCONNECTED;
+		link_stop_retry();
 		// Propagate the refusal; otherwise the UI stays in "Connecting" with no feedback.
 		emit update(m_modeinfo);
 	}
 	if((buf.size() == 4) && (::memcmp(buf.data(), "ACKN", 4U) == 0)){
 		if(m_modeinfo.status == CONNECTING){
 			m_modeinfo.status = CONNECTED_RW;
+			link_stop_retry();
 #ifndef USE_EXTERNAL_CODEC2
 			m_c2 = new CCodec2(true);
 #endif
@@ -331,6 +337,7 @@ void M17::process_udp()
 			for(int i = 0; i < s; ++i){
 				m_rxcodecq.append((uint8_t )buf.data()[36+i]);
 			}
+			cap_queue(m_rxcodecq, kRxCodecQueueMax);
 		}
 
 		if(m_modeinfo.frame_number & 0x8000){ // EOT
@@ -356,11 +363,7 @@ void M17::hostname_lookup(QHostInfo i)
 	if (!i.addresses().isEmpty()) {
 		QByteArray out;
 		uint8_t cs[10];
-		memset(cs, ' ', 9);
-		memcpy(cs, m_modeinfo.callsign.toLocal8Bit(), m_modeinfo.callsign.size());
-		cs[8] = 'D';
-		cs[9] = 0x00;
-		M17::encode_callsign(cs);
+		encode_own_callsign(cs);
 		out.append('C');
 		out.append('O');
 		out.append('N');
@@ -368,9 +371,10 @@ void M17::hostname_lookup(QHostInfo i)
 		out.append((char *)cs, 6);
 		out.append(m_module);
 		m_address = i.addresses().first();
+		reset_stream_state();
 		m_udp = new QUdpSocket(this);
 		connect(m_udp, SIGNAL(readyRead()), this, SLOT(process_udp()));
-		m_udp->writeDatagram(out, m_address, m_modeinfo.port);
+		link_start_connect(out);
 
         if(m_debug){
             QDebug debug = qDebug();
@@ -382,10 +386,41 @@ void M17::hostname_lookup(QHostInfo i)
             debug << s;
         }
 	}
+	else{
+		link_dns_failed();
+	}
+}
+
+void M17::encode_own_callsign(uint8_t *cs)
+{
+	// cs must hold 10 bytes. M17 addresses are 9 characters: up to 8 of the callsign plus 'D'.
+	// Copying callsign.size() bytes overflowed the 10-byte stack buffer for long callsigns.
+	memset(cs, ' ', 9);
+	const QByteArray c = m_modeinfo.callsign.toLatin1().left(8);
+	memcpy(cs, c.constData(), c.size());
+	cs[8] = 'D';
+	cs[9] = 0x00;
+	encode_callsign(cs);
+}
+
+void M17::reset_stream_state()
+{
+	m_rfTxStreamId = 0;
+	::memset(m_rfLsf, 0, sizeof(m_rfLsf));
+	::memset(m_rfLsfChunks, 0, sizeof(m_rfLsfChunks));
+	m_rfValidLsf = false;
+	m_rfLastFn = 0;
+	::memset(m_mdLsf, 0, sizeof(m_mdLsf));
+	m_mdLsfCnt = 0;
+	m_netTxStreamId = 0;
+	m_netTxCnt = 0;
+	m_modemTxDivider = 0;
+	m_ttscnt = 0;
 }
 
 void M17::mmdvm_direct_connect()
 {
+	reset_stream_state();
 	if(m_modemport != ""){
 		if(m_modeinfo.status == CONNECTING){
 			m_modeinfo.status = CONNECTED_RW;
@@ -413,13 +448,12 @@ void M17::mmdvm_direct_connect()
 
 void M17::send_ping()
 {
+	if(!m_udp || !link_ping_tick()){
+		return;
+	}
 	QByteArray out;
 	uint8_t cs[10];
-	memset(cs, ' ', 9);
-	memcpy(cs, m_modeinfo.callsign.toLocal8Bit(), m_modeinfo.callsign.size());
-	cs[8] = 'D';
-	cs[9] = 0x00;
-	encode_callsign(cs);
+	encode_own_callsign(cs);
 	out.append('P');
 	out.append('O');
 	out.append('N');
@@ -452,13 +486,12 @@ void M17::send_disconnect()
 	}
 
 	qDebug() << "send_disconnect()";
+	if(!m_udp){
+		return;
+	}
 	QByteArray out;
 	uint8_t cs[10];
-	memset(cs, ' ', 9);
-	memcpy(cs, m_modeinfo.callsign.toLocal8Bit(), m_modeinfo.callsign.size());
-	cs[8] = 'D';
-	cs[9] = 0x00;
-	encode_callsign(cs);
+	encode_own_callsign(cs);
 	out.append('D');
 	out.append('I');
 	out.append('S');
@@ -480,10 +513,15 @@ void M17::send_disconnect()
 void M17::send_modem_data(QByteArray d)
 {
 	CM17Convolution conv;
-	static uint8_t lsf[M17_LSF_LENGTH_BYTES];
-	static uint8_t lsfcnt = 0;
+	uint8_t *lsf = m_mdLsf;
+	uint8_t &lsfcnt = m_mdLsfCnt;
 	uint8_t txframe[M17_FRAME_LENGTH_BYTES];
 	uint8_t tmp[M17_FRAME_LENGTH_BYTES];
+
+	// d is a 54-byte M17 network frame: LSF at 6..33, FN at 34..35, payload at 36..51.
+	if(d.size() < 52){
+		return;
+	}
 
 	if(m_modeinfo.stream_state == STREAM_NEW){
 		::memcpy(lsf, &d.data()[6], M17_LSF_LENGTH_BYTES);
@@ -543,15 +581,21 @@ void M17::send_modem_data(QByteArray d)
 
 void M17::process_modem_data(QByteArray d)
 {
-	QByteArray txframe;
-	static uint16_t txstreamid = 0;
-	static uint8_t lsf[M17_LSF_LENGTH_BYTES] = {0};
-	static uint8_t lsfchunks[M17_LSF_LENGTH_BYTES] = {0};
-	static bool validlsf = false;
+	uint16_t &txstreamid = m_rfTxStreamId;
+	uint8_t *lsf = m_rfLsf;
+	uint8_t *lsfchunks = m_rfLsfChunks;
+	bool &validlsf = m_rfValidLsf;
 	CM17Convolution conv;
 	uint8_t tmp[M17_FRAME_LENGTH_BYTES];
 
 	if( (d.size() < 3) || m_tx ){
+		return;
+	}
+	// LSF and stream frames carry a 4-byte MMDVM header plus a full 48-byte M17 frame, which is
+	// de-interleaved in place below. A short/corrupt serial frame must not be read or written past.
+	if( ((d.data()[2] == MMDVM_M17_LINK_SETUP) || (d.data()[2] == MMDVM_M17_STREAM)) &&
+		(d.size() < (int)(4 + M17_FRAME_LENGTH_BYTES)) ){
+		qDebug() << "M17 modem frame too short:" << d.size();
 		return;
 	}
 
@@ -576,7 +620,19 @@ void M17::process_modem_data(QByteArray d)
 	}
 
 	if((d.data()[2] == MMDVM_M17_LOST) || (d.data()[2] == MMDVM_M17_EOT)){
+		if(!m_mdirect && (txstreamid != 0) && validlsf && m_udp){
+			// Tell the reflector the RF over has ended (FN with the EOT bit) instead of
+			// leaving it to time the stream out.
+			const uint8_t quiet3200[] = { 0x00, 0x01, 0x43, 0x09, 0xe4, 0x9c, 0x08, 0x21 };
+			const uint8_t quiet1600[] = { 0x01, 0x00, 0x04, 0x00, 0x25, 0x75, 0xdd, 0xf2 };
+			const uint8_t *quiet = ((lsf[13] & 0x06U) == 0x04U) ? quiet3200 : quiet1600;
+			uint8_t payload[16];
+			::memcpy(payload, quiet, 8);
+			::memcpy(payload + 8, quiet, 8);
+			send_rf_netframe(txstreamid, lsf, static_cast<uint16_t>(((m_rfLastFn + 1U) & 0x7FFFU) | 0x8000U), payload);
+		}
 		txstreamid = 0;
+		m_rfLastFn = 0;
         if(m_mdirect){
 			m_modeinfo.streamid = 0;
 			m_modeinfo.dst.clear();
@@ -626,6 +682,11 @@ void M17::process_modem_data(QByteArray d)
 			combineFragmentLICH(lich1, lich2, lich3, lich4, lich);
 
 			uint32_t n = (lich4 >> 5) & 0x07U;
+			// The LICH counter is 3 bits but an LSF has only 6 fragments (0..5); 6/7 from a
+			// corrupted-but-Golay-valid frame would write past the 30-byte LSF buffer.
+			if(n >= (M17_LSF_LENGTH_BYTES / M17_LSF_FRAGMENT_LENGTH_BYTES)){
+				return;
+			}
 			::memcpy(lsfchunks + (n * M17_LSF_FRAGMENT_LENGTH_BYTES), lich, M17_LSF_FRAGMENT_LENGTH_BYTES);
 
 			bool valid = checkCRC16(lsfchunks, M17_LSF_LENGTH_BYTES);
@@ -701,6 +762,7 @@ void M17::process_modem_data(QByteArray d)
 			for(int i = 0; i < s; ++i){
 				m_rxcodecq.append(netframe[30+i]);
 			}
+			cap_queue(m_rxcodecq, kRxCodecQueueMax);
 
 			emit update(m_modeinfo);
 		}
@@ -709,42 +771,50 @@ void M17::process_modem_data(QByteArray d)
 				qDebug() << "No header for netframe";
 				txstreamid = static_cast<uint16_t>((::rand() & 0xFFFF));
 			}
-
-			uint8_t dst[10];
-			memset(dst, ' ', 9);
-			memcpy(dst, m_refname.toLocal8Bit().constData(), qMin<qsizetype>(m_refname.size(), 8));
-			dst[8] =  m_module;
-			dst[9] = 0x00;
-			encode_callsign(dst);
-
-			txframe.append('M');
-			txframe.append('1');
-			txframe.append('7');
-			txframe.append(' ');
-			txframe.append(txstreamid >> 8);
-			txframe.append(txstreamid & 0xff);
-			txframe.append((char *)dst, 6);
-			//txframe.append((char *)src, 6);
-			txframe.append((char *)&netframe[6], 6);
-			txframe.append(netframe[12]);
-			txframe.append(netframe[13]);
-			txframe.append(14, 0x00); //Blank nonce
-			txframe.append((char)(netframe[28] >> 8));
-			txframe.append((char)netframe[29] & 0xff);
-			txframe.append((char *)&netframe[30], 16);
-			txframe.append(2, 0x00);
-			m_udp->writeDatagram(txframe, m_address, m_modeinfo.port);
-
-            if(m_debug){
-                QDebug debug = qDebug();
-                debug.noquote();
-                QString s = "SEND:";
-                for(int i = 0; i < txframe.size(); ++i){
-                    s += " " + QString("%1").arg((uint8_t)txframe.data()[i], 2, 16, QChar('0'));
-                }
-                debug << s;
-            }
+			m_rfLastFn = fn & 0x7FFFU;
+			send_rf_netframe(txstreamid, netframe, static_cast<uint16_t>((netframe[28] << 8) | netframe[29]), &netframe[30]);
 		}
+	}
+}
+
+void M17::send_rf_netframe(uint16_t streamid, const uint8_t *lsf, uint16_t fn, const uint8_t *payload)
+{
+	if(!m_udp){
+		return; // modem frames can arrive before DNS has created the socket
+	}
+	QByteArray txframe;
+	uint8_t dst[10];
+	memset(dst, ' ', 9);
+	memcpy(dst, m_refname.toLocal8Bit().constData(), qMin<qsizetype>(m_refname.size(), 8));
+	dst[8] =  m_module;
+	dst[9] = 0x00;
+	encode_callsign(dst);
+
+	txframe.append('M');
+	txframe.append('1');
+	txframe.append('7');
+	txframe.append(' ');
+	txframe.append(streamid >> 8);
+	txframe.append(streamid & 0xff);
+	txframe.append((char *)dst, 6);
+	txframe.append((const char *)&lsf[6], 6);
+	txframe.append(lsf[12]);
+	txframe.append(lsf[13]);
+	txframe.append(14, 0x00); //Blank nonce
+	txframe.append((char)(fn >> 8));
+	txframe.append((char)(fn & 0xff));
+	txframe.append((const char *)payload, 16);
+	txframe.append(2, 0x00);
+	m_udp->writeDatagram(txframe, m_address, m_modeinfo.port);
+
+	if(m_debug){
+		QDebug debug = qDebug();
+		debug.noquote();
+		QString s = "SEND:";
+		for(int i = 0; i < txframe.size(); ++i){
+			s += " " + QString("%1").arg((uint8_t)txframe.data()[i], 2, 16, QChar('0'));
+		}
+		debug << s;
 	}
 }
 
@@ -768,13 +838,13 @@ void M17::start_tx()
 void M17::transmit()
 {
 	QByteArray txframe;
-	static uint16_t txstreamid = 0;
-	static uint16_t tx_cnt = 0;
+	uint16_t &txstreamid = m_netTxStreamId;
+	uint16_t &tx_cnt = m_netTxCnt;
 	int16_t pcm[320];
 	uint8_t c2[16];
 	memset(c2, 0, sizeof(c2));
 #ifdef USE_FLITE
-	static uint16_t ttscnt = 0;
+	uint16_t &ttscnt = m_ttscnt;
 	if(m_tx && m_ttsid > 0){
 		for(int i = 0; i < 320; ++i){
 			if(ttscnt >= tts_audio->num_samples/2){
@@ -872,7 +942,7 @@ void M17::transmit()
 			send_modem_data(txframe);
 			m_rxwatchdog = 0;
 		}
-		else{
+		else if(m_udp){
 			m_udp->writeDatagram(txframe, m_address, m_modeinfo.port);
 		}
 
@@ -941,7 +1011,7 @@ void M17::transmit()
 			send_modem_data(txframe);
 			m_modeinfo.stream_state = STREAM_END;
 		}
-		else{
+		else if(m_udp){
 			m_udp->writeDatagram(txframe, m_address, m_modeinfo.port);
 		}
 		txstreamid = 0;
@@ -976,7 +1046,7 @@ void M17::process_rx_data()
 {
 	int16_t pcm[320];
 	uint8_t codec2[8];
-	static uint8_t cnt = 0;
+	uint8_t &cnt = m_modemTxDivider;
 
 	if(m_rxwatchdog++ > 50){
 		qDebug() << "RX stream timeout ";

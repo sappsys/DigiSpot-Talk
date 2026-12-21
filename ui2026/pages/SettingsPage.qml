@@ -953,8 +953,8 @@ Page {
                                 to: 24
                                 stepSize: 1
                                 value: page.appState ? page.appState.spkPreampDb : 6
+                                Accessible.name: qsTr("Speaker clean pre-amp boost in decibels")
                                 onMoved: if (page.app) page.app.setSpkPreampDb(value)
-                                onValueChanged: if (pressed && page.app) page.app.setSpkPreampDb(value)
                             }
                         }
 

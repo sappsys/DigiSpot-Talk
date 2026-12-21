@@ -31,7 +31,22 @@ extern cst_voice * register_cmu_us_awb(const char *);
 }
 #endif
 
-#define DEBUG
+// Raw packet dumps are controlled at runtime by m_debug (Settings → debug). The old
+// compile-time DEBUG dumped every AUTHREP/REGREQ (including password IEs) to stderr.
+
+namespace {
+// IAX2 information elements carry a one-byte length. Longer values would wrap and corrupt
+// the frame, so they are truncated to 255 bytes.
+void appendIeLen(QByteArray &out, const QByteArray &value)
+{
+	const QByteArray v = value.left(255);
+	out.append(static_cast<char>(static_cast<uint8_t>(v.size())));
+	out.append(v);
+}
+
+// Upper bound for buffered RX audio (8 kHz u-law samples): one second.
+constexpr int kMaxRxAudioSamples = 8000;
+}
 
 IAX::IAX() :
 	m_scallno(1),
@@ -218,27 +233,22 @@ void IAX::send_call()
 		out.append('\x01');
 		out.append('s');
 	} else {
-		out.append(static_cast<char>(nodeUtf8.size()));
-		out.append(nodeUtf8);
+		appendIeLen(out, nodeUtf8);
 	}
 	out.append(IAX_IE_CALLING_NUMBER);
 	if (m_wt) {
-		out.append(static_cast<char>(nodeUtf8.size()));
-		out.append(nodeUtf8);
+		appendIeLen(out, nodeUtf8);
 	} else {
 		out.append('\x00');
 	}
 	out.append(IAX_IE_CALLING_NAME);
 	if (m_wt) {
-		out.append(static_cast<char>(wtCallUtf8.size()));
-		out.append(wtCallUtf8);
+		appendIeLen(out, wtCallUtf8);
 	} else {
-		out.append(static_cast<char>(callUtf8.size()));
-		out.append(callUtf8);
+		appendIeLen(out, callUtf8);
 	}
 	out.append(IAX_IE_USERNAME);
-	out.append(static_cast<char>(userUtf8.size()));
-	out.append(userUtf8);
+	appendIeLen(out, userUtf8);
 	out.append(IAX_IE_FORMAT);
 	out.append(sizeof(int));
 	out.append('\x00');
@@ -246,8 +256,7 @@ void IAX::send_call()
 	out.append('\x00');
 	out.append(AST_FORMAT_ULAW);
 	out.append(IAX_IE_CALLTOKEN);
-	out.append(static_cast<char>(m_calltoken.size()));
-	out.append(m_calltoken);
+	appendIeLen(out, m_calltoken);
 	m_timestamp = QDateTime::currentMSecsSinceEpoch();
 	m_udp->writeDatagram(out, m_address, m_port);
 
@@ -260,6 +269,17 @@ void IAX::send_call()
 		}
 		debug << s;
 	}
+}
+
+void IAX::refuse_plaintext_auth()
+{
+	emit update_log("IAX: server only offered plaintext password authentication. "
+	                "DroidStar will not send your password unencrypted; connection aborted.");
+	if (m_regtimer) {
+		m_regtimer->stop();
+	}
+	m_modeinfo.status = DISCONNECTED;
+	emit update(m_modeinfo);
 }
 
 void IAX::send_call_auth()
@@ -283,23 +303,15 @@ void IAX::send_call_auth()
 		seed.append(m_password.toUtf8());
 		QByteArray result = QCryptographicHash::hash(seed, QCryptographicHash::Md5).toHex();
 		out.append(IAX_IE_MD5_RESULT);
-		out.append(static_cast<char>(result.size()));
-		out.append(result);
+		appendIeLen(out, result);
 	} else {
-		QByteArray pw = m_password.toUtf8();
-		out.append(IAX_IE_PASSWORD);
-		out.append(static_cast<char>(pw.size()));
-		out.append(pw);
+		// The server offered only plaintext password auth. Sending the password in clear over
+		// UDP exposes it to anyone on the path (and a spoofed AUTHREQ could force this), so
+		// DroidStar refuses rather than downgrade.
+		refuse_plaintext_auth();
+		return;
 	}
 	m_udp->writeDatagram(out, m_address, m_port);
-#ifdef DEBUG
-	fprintf(stderr, "SEND: ");
-	for(int i = 0; i < out.size(); ++i){
-		fprintf(stderr, "%02x ", (unsigned char)out.data()[i]);
-	}
-	fprintf(stderr, "\n");
-	fflush(stderr);
-#endif
 }
 
 void IAX::send_dtmf(QByteArray dtmf)
@@ -322,14 +334,6 @@ void IAX::send_dtmf(QByteArray dtmf)
 		out.append(AST_FRAME_DTMF);
 		out.append(dtmf.data()[i]);
 		m_udp->writeDatagram(out, m_address, m_port);
-#ifdef DEBUG
-		fprintf(stderr, "SEND: ");
-		for(int i = 0; i < out.size(); ++i){
-			fprintf(stderr, "%02x ", (unsigned char)out.data()[i]);
-		}
-		fprintf(stderr, "\n");
-		fflush(stderr);
-#endif
 	}
 }
 
@@ -351,14 +355,6 @@ void IAX::send_radio_key(bool key)
 	out.append(AST_FRAME_CONTROL);
 	out.append(key ? AST_CONTROL_KEY : AST_CONTROL_UNKEY);
 	m_udp->writeDatagram(out, m_address, m_port);
-#ifdef DEBUG
-		fprintf(stderr, "SEND: ");
-		for(int i = 0; i < out.size(); ++i){
-			fprintf(stderr, "%02x ", (unsigned char)out.data()[i]);
-		}
-		fprintf(stderr, "\n");
-		fflush(stderr);
-#endif
 }
 
 void IAX::send_ping()
@@ -409,14 +405,6 @@ void IAX::send_pong(uint32_t ts)
 	out.append(sizeof(ooo));
 	out.append((char *)&ooo, sizeof(ooo));
 	m_udp->writeDatagram(out, m_address, m_port);
-#ifdef DEBUG
-	fprintf(stderr, "SEND: ");
-	for(int i = 0; i < out.size(); ++i){
-		fprintf(stderr, "%02x ", (unsigned char)out.data()[i]);
-	}
-	fprintf(stderr, "\n");
-	fflush(stderr);
-#endif
 }
 
 void IAX::send_ack(uint16_t scall, uint16_t dcall, uint8_t oseq, uint8_t iseq, uint32_t ts)
@@ -439,14 +427,6 @@ void IAX::send_ack(uint16_t scall, uint16_t dcall, uint8_t oseq, uint8_t iseq, u
 	out.append(AST_FRAME_IAX);
 	out.append(IAX_COMMAND_ACK);
 	m_udp->writeDatagram(out, m_address, m_port);
-#ifdef DEBUG
-	fprintf(stderr, "SEND: ");
-	for(int i = 0; i < out.size(); ++i){
-		fprintf(stderr, "%02x ", (unsigned char)out.data()[i]);
-	}
-	fprintf(stderr, "\n");
-	fflush(stderr);
-#endif
 }
 
 void IAX::send_lag_response(uint32_t ts)
@@ -465,14 +445,6 @@ void IAX::send_lag_response(uint32_t ts)
 	out.append(AST_FRAME_IAX);
 	out.append(IAX_COMMAND_LAGRP);
 	m_udp->writeDatagram(out, m_address, m_port);
-#ifdef DEBUG
-	fprintf(stderr, "SEND: ");
-	for(int i = 0; i < out.size(); ++i){
-		fprintf(stderr, "%02x ", (unsigned char)out.data()[i]);
-	}
-	fprintf(stderr, "\n");
-	fflush(stderr);
-#endif
 }
 
 void IAX::send_voice_frame(int16_t *f)
@@ -498,14 +470,6 @@ void IAX::send_voice_frame(int16_t *f)
 	}
 
 	m_udp->writeDatagram(out, m_address, m_port);
-#ifdef DEBUG
-	fprintf(stderr, "SEND: ");
-	for(int i = 0; i < out.size(); ++i){
-		fprintf(stderr, "%02x ", (unsigned char)out.data()[i]);
-	}
-	fprintf(stderr, "\n");
-	fflush(stderr);
-#endif
 }
 
 void IAX::send_registration(uint16_t dcall)
@@ -538,8 +502,7 @@ void IAX::send_registration(uint16_t dcall)
 	out.append(AST_FRAME_IAX);
 	out.append(IAX_COMMAND_REGREQ);
 	out.append(IAX_IE_USERNAME);
-	out.append(static_cast<char>(userUtf8.size()));
-	out.append(userUtf8);
+	appendIeLen(out, userUtf8);
 
 	if(dcall){
 		if ((m_authMethods & IAX_AUTH_MD5) || !m_md5seed.isEmpty() || m_authMethods == 0) {
@@ -547,13 +510,11 @@ void IAX::send_registration(uint16_t dcall)
 			seed.append(m_password.toUtf8());
 			QByteArray result = QCryptographicHash::hash(seed, QCryptographicHash::Md5).toHex();
 			out.append(IAX_IE_MD5_RESULT);
-			out.append(static_cast<char>(result.size()));
-			out.append(result);
+			appendIeLen(out, result);
 		} else {
-			QByteArray pw = m_password.toUtf8();
-			out.append(IAX_IE_PASSWORD);
-			out.append(static_cast<char>(pw.size()));
-			out.append(pw);
+			// Plaintext-only registration auth: refuse instead of sending the password in clear.
+			refuse_plaintext_auth();
+			return;
 		}
 	}
 
@@ -562,18 +523,9 @@ void IAX::send_registration(uint16_t dcall)
 	out.append((char *)&refresh, 2);			// refresh time = 60 secs
 	if (!dcall) {
 		out.append(IAX_IE_CALLTOKEN);
-		out.append(static_cast<char>(m_calltoken.size()));
-		out.append(m_calltoken);
+		appendIeLen(out, m_calltoken);
 	}
 	m_udp->writeDatagram(out, m_address, m_port);
-#ifdef DEBUG
-	fprintf(stderr, "SEND: ");
-	for(int i = 0; i < out.size(); ++i){
-		fprintf(stderr, "%02x ", (unsigned char)out.data()[i]);
-	}
-	fprintf(stderr, "\n");
-	fflush(stderr);
-#endif
 }
 
 void IAX::send_disconnect()
@@ -593,17 +545,8 @@ void IAX::send_disconnect()
 	out.append(AST_FRAME_IAX);
 	out.append(IAX_COMMAND_HANGUP);
 	out.append(IAX_IE_CAUSE);
-	out.append(static_cast<char>(byeUtf8.size()));
-	out.append(byeUtf8);
+	appendIeLen(out, byeUtf8);
 	m_udp->writeDatagram(out, m_address, m_port);
-#ifdef DEBUG
-	fprintf(stderr, "SEND: ");
-	for(int i = 0; i < out.size(); ++i){
-		fprintf(stderr, "%02x ", (unsigned char)out.data()[i]);
-	}
-	fprintf(stderr, "\n");
-	fflush(stderr);
-#endif
 }
 
 void IAX::on_connect_retry()
@@ -714,6 +657,7 @@ void IAX::hostname_lookup(QHostInfo i)
 
 	if (!resolved.isNull()) {
 		m_address = resolved;
+		m_foreignDatagrams = 0;
 		m_connectRetries = 0;
 		m_callSent = false;
 		m_regAccepted = !m_wt;
@@ -739,6 +683,16 @@ void IAX::send_connect()
 	QHostInfo::lookupHost(m_host, this, SLOT(hostname_lookup(QHostInfo)));
 }
 
+void IAX::trim_rx_audio_queue()
+{
+	// Drop the oldest audio if the node sends faster than we play out, so latency and
+	// memory cannot grow without bound.
+	const int excess = m_audioq.size() - kMaxRxAudioSamples;
+	if (excess > 0) {
+		m_audioq.remove(0, excess);
+	}
+}
+
 void IAX::process_udp()
 {
 	if (!m_udp) return;
@@ -757,6 +711,17 @@ void IAX::process_udp()
 			break;
 		}
 		buf.resize(static_cast<int>(readLen));
+
+		// Only the node we resolved may drive this call. The socket is unconnected, so
+		// without this anyone could inject HANGUP/REJECT/AUTHREQ or audio frames.
+		if (!sender.isEqual(m_address, QHostAddress::TolerantConversion) ||
+		    senderPort != static_cast<quint16>(m_port)) {
+			if ((m_foreignDatagrams++ % 100U) == 0U) {
+				emit update_log(QString("IAX: ignoring datagram from unexpected source %1:%2")
+				                .arg(sender.toString()).arg(senderPort));
+			}
+			continue;
+		}
 
 		if(m_debug){
 			QDebug debug = qDebug();
@@ -951,6 +916,7 @@ void IAX::process_udp()
 				for (int i = 0; i < buf.size() - 12; ++i) {
 					m_audioq.append(ulaw_decode(buf.data()[12 + i]));
 				}
+				trim_rx_audio_queue();
 				send_voice_frame(zeropcm);
 				if (m_txtimer && !m_txtimer->isActive()) {
 					m_txtimer->start(19);
@@ -993,6 +959,7 @@ void IAX::process_udp()
 				for (int i = 0; i < buf.size() - 4; ++i) {
 					m_audioq.append(ulaw_decode(buf.data()[4 + i]));
 				}
+				trim_rx_audio_queue();
 			}
 		}
 		emit update(m_modeinfo);

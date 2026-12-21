@@ -44,6 +44,11 @@
 #endif
 
 #include <QStandardPaths>
+#include <QCryptographicHash>
+#include <QFutureWatcher>
+#include <QPromise>
+#include <QThreadPool>
+#include <memory>
 #include <QThread>
 #include <QDir>
 #include <QFileInfo>
@@ -482,6 +487,28 @@ qint64 expectedModelBytes(const QString &tier)
     return 32152673LL;
 }
 
+// Model downloads are pinned to a fixed HuggingFace commit (not the moving `main` branch) and
+// checked against the SHA-256 HuggingFace publishes for that commit's LFS object, so a changed,
+// truncated or tampered upstream file is never handed to the native ggml / ONNX parsers.
+// To move to newer models: update the revision, sizes and hashes together
+// (https://huggingface.co/api/models/<repo>/tree/<revision> lists lfs.oid = sha256 and size).
+const char *const kWhisperRepoRevision = "5359861c739e955e79d9a303bcbc70fb988958b1";   // ggerganov/whisper.cpp
+const char *const kParakeetRepoRevision = "47ae16ffe8296c615b38407145d645adf5f9e8c0";  // csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8
+
+QByteArray expectedModelSha256(const QString &tier)
+{
+    if (tier == QStringLiteral("turbo")) {
+        return QByteArrayLiteral("394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2");
+    }
+    if (tier == QStringLiteral("small")) {
+        return QByteArrayLiteral("ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb");
+    }
+    if (tier == QStringLiteral("base")) {
+        return QByteArrayLiteral("422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898");
+    }
+    return QByteArrayLiteral("818710568da3ca15689e31a743197b520007872ff9576237bda97bd1b469c3d7"); // tiny
+}
+
 QString capitalized(const QString &s)
 {
     return s.isEmpty() ? s : (s.left(1).toUpper() + s.mid(1));
@@ -835,21 +862,23 @@ TranscriptionEngine::~TranscriptionEngine()
     cancelDownload();
     m_stopWorker.store(true, std::memory_order_release);
     wakeWorker();
-    bool workerStopped = true;
     if (m_workerThread) {
-        workerStopped = m_workerThread->wait(8000);
-        if (workerStopped) {
-            delete m_workerThread;
+        // The worker reads `this` (ring, models, settings), so it must be gone before the members
+        // are destroyed. Whisper aborts via its callback and the Parakeet accurate pass checks
+        // m_stopWorker between chunks; only a model load or a single chunk cannot be interrupted,
+        // so after the normal grace period keep waiting rather than free state under it.
+        if (!m_workerThread->wait(8000)) {
+            qWarning() << "TranscriptionEngine: worker still busy after 8 s at shutdown; waiting for it to finish";
+            m_workerThread->wait();
         }
+        delete m_workerThread;
         m_workerThread = nullptr;
     }
 #if DS_HAS_APPLE_SPEECH
     ios_speech_cancel_turn();
 #endif
-    if (workerStopped) {
-        unloadModel();
-        unloadParakeet();
-    }
+    unloadModel();
+    unloadParakeet();
 }
 
 void TranscriptionEngine::loadSettings()
@@ -1211,7 +1240,8 @@ QString TranscriptionEngine::modelFilePath(const QString &type) const
 
 QString TranscriptionEngine::modelDownloadUrl(const QString &type) const
 {
-    return QStringLiteral("https://huggingface.co/ggerganov/whisper.cpp/resolve/main/") + modelFileName(type);
+    return QStringLiteral("https://huggingface.co/ggerganov/whisper.cpp/resolve/%1/")
+               .arg(QLatin1String(kWhisperRepoRevision)) + modelFileName(type);
 }
 
 QString TranscriptionEngine::resolveLoadableModelPath(const QString &type) const
@@ -1568,13 +1598,18 @@ void TranscriptionEngine::downloadModel(const QString &type)
 
     if (wantParakeet) {
         const QString dir = parakeetDirectoryPath();
-        const QString baseUrl = QStringLiteral("https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/main/");
-        struct FileSpec { const char *name; qint64 minBytes; qint64 expectedBytes; };
+        const QString baseUrl = QStringLiteral("https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/%1/")
+                                    .arg(QLatin1String(kParakeetRepoRevision));
+        struct FileSpec { const char *name; qint64 minBytes; qint64 expectedBytes; const char *sha256; };
         static const FileSpec specs[] = {
-            { "tokens.txt",        80000LL,                93939LL },
-            { "joiner.int8.onnx",  6LL * 1000LL * 1000LL,  6355277LL },
-            { "decoder.int8.onnx", 11LL * 1000LL * 1000LL, 11845275LL },
-            { "encoder.int8.onnx", 640LL * 1000LL * 1000LL, 652184281LL }
+            { "tokens.txt",        80000LL,                93939LL,
+              "d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d" },
+            { "joiner.int8.onnx",  6LL * 1000LL * 1000LL,  6355277LL,
+              "cbd02f3696e9944970111fb439d9c3fd365a80374565f13f2b9c7007d253fc98" },
+            { "decoder.int8.onnx", 11LL * 1000LL * 1000LL, 11845274LL,
+              "0222a86147299d4dee90edf95b6d13827edb42ad8b7c9cf0b2582f030937c0b5" },
+            { "encoder.int8.onnx", 640LL * 1000LL * 1000LL, 653312901LL,
+              "269c3819b33395c9a85b68afa6378d76cb52ccb2f38cb9e657285c23e0a1ebe8" }
         };
         for (const auto &sp : specs) {
             const QString fpath = dir + QLatin1Char('/') + QString::fromLatin1(sp.name);
@@ -1588,6 +1623,7 @@ void TranscriptionEngine::downloadModel(const QString &type)
                 step.finalPath = fpath;
                 step.minBytes = sp.minBytes;
                 step.expectedBytes = sp.expectedBytes;
+                step.sha256Hex = QByteArray(sp.sha256);
                 job->steps.push_back(step);
             }
         }
@@ -1606,6 +1642,7 @@ void TranscriptionEngine::downloadModel(const QString &type)
             step.finalPath = finalPath;
             step.minBytes = minB;
             step.expectedBytes = expB;
+            step.sha256Hex = expectedModelSha256(key);
             job->steps.push_back(step);
         }
         job->label = QStringLiteral("Whisper - %1").arg(capitalized(key));
@@ -1711,7 +1748,13 @@ void TranscriptionEngine::startNextDownloadStep(ModelDownloadJob *job)
                 job->stepResumeOffset = 0;
             }
         }
-        job->file->write(reply->readAll());
+        const QByteArray chunk = reply->readAll();
+        if (job->file->write(chunk) != chunk.size()) {
+            // Disk full / I/O error: stop now rather than keep a silently truncated file.
+            job->writeFailed = true;
+            job->writeError = job->file->errorString();
+            reply->abort();
+        }
     });
 
     connect(reply, &QNetworkReply::downloadProgress, this, [this, job, reply, step](qint64 bytesReceived, qint64 bytesTotal) {
@@ -1747,31 +1790,43 @@ void TranscriptionEngine::startNextDownloadStep(ModelDownloadJob *job)
                         job->stepResumeOffset = 0;
                     }
                 }
-                job->file->write(reply->readAll());
+                const QByteArray tail = reply->readAll();
+                if (job->file->write(tail) != tail.size()) {
+                    job->writeFailed = true;
+                    job->writeError = job->file->errorString();
+                }
             }
-            job->file->flush();
+            if (!job->file->flush() && !job->writeFailed) {
+                job->writeFailed = true;
+                job->writeError = job->file->errorString();
+            }
             job->file->close();
             delete job->file;
             job->file = nullptr;
         }
 
         const int httpStatus = reply ? reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() : 0;
-        const bool ok = (reply && reply->error() == QNetworkReply::NoError);
-        const bool canceled = (reply && reply->error() == QNetworkReply::OperationCanceledError);
-        const QString errStr = reply ? reply->errorString() : QStringLiteral("Cancelled");
+        const bool writeFailed = job->writeFailed;
+        const bool ok = !writeFailed && (reply && reply->error() == QNetworkReply::NoError);
+        const bool canceled = !writeFailed && (reply && reply->error() == QNetworkReply::OperationCanceledError);
+        const QString errStr = writeFailed
+                                   ? (QStringLiteral("Could not write the model file: ") + job->writeError)
+                                   : (reply ? reply->errorString() : QStringLiteral("Cancelled"));
         if (reply) {
             reply->deleteLater();
+        }
+        if (writeFailed) {
+            // A short write leaves a hole in the .part file, so it cannot be resumed.
+            QFile::remove(tempPath);
         }
 
         const QFileInfo fi(tempPath);
         if (ok && fi.exists() && fi.size() >= step.minBytes) {
-            if (QFile::exists(step.finalPath)) {
-                QFile::remove(step.finalPath);
+            if (!step.sha256Hex.isEmpty()) {
+                verifyDownloadedStep(job, step, tempPath, fi.size());
+                return;
             }
-            QFile::rename(tempPath, step.finalPath);
-            job->completedBytes += std::max(fi.size(), step.expectedBytes);
-            ++job->currentStep;
-            startNextDownloadStep(job);
+            finishDownloadedStep(job, step, tempPath, fi.size());
         } else {
             if (httpStatus == 416 || (fi.exists() && fi.size() >= step.expectedBytes)) {
                 QFile::remove(tempPath);
@@ -1789,6 +1844,64 @@ void TranscriptionEngine::startNextDownloadStep(ModelDownloadJob *job)
                                         : errStr);
             }
         }
+    });
+}
+
+void TranscriptionEngine::finishDownloadedStep(ModelDownloadJob *job, const DownloadStep &step,
+                                               const QString &tempPath, qint64 size)
+{
+    if (QFile::exists(step.finalPath)) {
+        QFile::remove(step.finalPath);
+    }
+    QFile::rename(tempPath, step.finalPath);
+    job->completedBytes += std::max(size, step.expectedBytes);
+    ++job->currentStep;
+    startNextDownloadStep(job);
+}
+
+void TranscriptionEngine::verifyDownloadedStep(ModelDownloadJob *job, const DownloadStep &step,
+                                               const QString &tempPath, qint64 size)
+{
+    // Hash off the GUI thread (the Parakeet encoder is ~650 MB). The watcher is owned by this
+    // engine, so if the engine goes away first the result is simply never delivered.
+    auto promise = std::make_shared<QPromise<QByteArray>>();
+    auto *watcher = new QFutureWatcher<QByteArray>(this);
+    connect(watcher, &QFutureWatcher<QByteArray>::finished, this,
+            [this, watcher, job, step, tempPath, size]() {
+        const QByteArray actual = watcher->future().resultCount() > 0 ? watcher->future().result() : QByteArray();
+        watcher->deleteLater();
+        if (!m_downloadJobs.values().contains(job)) {
+            return;
+        }
+        if (actual == step.sha256Hex) {
+            finishDownloadedStep(job, step, tempPath, size);
+            return;
+        }
+        qWarning() << "[Transcription] model integrity check failed for" << step.finalPath
+                   << "expected" << step.sha256Hex << "got" << actual;
+        QFile::remove(tempPath);
+        const QString failedKey = job->key;
+        const QString failedLabel = job->label;
+        m_downloadJobs.remove(failedKey);
+        m_downloadOrder.removeAll(failedKey);
+        delete job;
+        syncDownloadState();
+        emit modelDownloadError(QStringLiteral("Downloaded %1 file failed its integrity check. Please try again.")
+                                    .arg(failedLabel));
+    });
+    watcher->setFuture(promise->future());
+    QThreadPool::globalInstance()->start([promise, tempPath]() {
+        promise->start();
+        QByteArray hex;
+        QFile f(tempPath);
+        if (f.open(QIODevice::ReadOnly)) {
+            QCryptographicHash hash(QCryptographicHash::Sha256);
+            if (hash.addData(&f)) {
+                hex = hash.result().toHex();
+            }
+        }
+        promise->addResult(hex);
+        promise->finish();
     });
 }
 
@@ -1838,6 +1951,9 @@ void TranscriptionEngine::pushRxSamples(const int16_t *pcm8k, size_t count)
 
     // Wake roughly every 32 ms of audio (~256 samples at 8 kHz) for low-latency streaming
     if ((w & 0x00FFU) < static_cast<uint32_t>(count)) {
+        // Wake under the wait mutex so the wake cannot fall between the worker's predicate check
+        // and its wait().
+        QMutexLocker lock(&m_wakeMutex);
         m_wakeCond.wakeOne();
     }
 }
@@ -1849,7 +1965,7 @@ void TranscriptionEngine::markEndOfTransmission()
         return;
     }
     m_turnEndPending.store(true, std::memory_order_release);
-    m_wakeCond.wakeOne();
+    wakeWorker();
 }
 
 void TranscriptionEngine::onStreamStateChanged(uint32_t streamId, uint32_t srcId, const QString &callsign, int streamState)
@@ -1993,7 +2109,9 @@ void TranscriptionEngine::onDisconnected()
     m_activeTurn.store(false, std::memory_order_release);
     m_currentTurnId.fetch_add(1, std::memory_order_acq_rel);
     m_newTurnPending.store(false, std::memory_order_release);
-    m_ringReadPos.store(m_ringWritePos.load(std::memory_order_acquire), std::memory_order_release);
+    // m_ringReadPos belongs to the worker (single consumer): ask it to flush rather than move the
+    // read position from this thread, where the worker could overwrite it with a stale value.
+    m_ringFlushPending.store(true, std::memory_order_release);
     m_turnEndPending.store(true, std::memory_order_release);
 
     {
@@ -4316,6 +4434,11 @@ void TranscriptionEngine::workerLoop()
         QString joined;
         size_t start = 0;
         while (start < total) {
+            // Over audio can be up to 180 s (several inference passes): stop between chunks
+            // at shutdown instead of holding the destructor.
+            if (m_stopWorker.load(std::memory_order_acquire)) {
+                return QString();
+            }
             size_t end = total;
             if (total - start > kAccurateChunkMaxSamples) {
                 end = findQuietestSampleOffset(overAudio16k, start + kAccurateChunkMinCutSamples,
@@ -4566,6 +4689,7 @@ void TranscriptionEngine::workerLoop()
                 !m_reloadModelPending.load(std::memory_order_relaxed) &&
                 !m_turnEndPending.load(std::memory_order_relaxed) &&
                 !m_newTurnPending.load(std::memory_order_relaxed) &&
+                !m_ringFlushPending.load(std::memory_order_relaxed) &&
                 m_ringReadPos.load(std::memory_order_relaxed) == m_ringWritePos.load(std::memory_order_acquire)) {
                 m_wakeCond.wait(&m_wakeMutex, turnOpen ? 20 : 150);
             }
@@ -4573,6 +4697,10 @@ void TranscriptionEngine::workerLoop()
 
         if (m_stopWorker.load(std::memory_order_acquire)) {
             break;
+        }
+
+        if (m_ringFlushPending.exchange(false, std::memory_order_acq_rel)) {
+            m_ringReadPos.store(m_ringWritePos.load(std::memory_order_acquire), std::memory_order_release);
         }
 
         const bool enabled = m_enabled.load(std::memory_order_relaxed);

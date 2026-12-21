@@ -55,16 +55,7 @@ Page {
     // Below this the log rows have < 190pt of text width after the checkbox and action buttons
     readonly property bool tightRows: width < 350
 
-    readonly property var _smsThreads: (app && app.smsManagerRef) ? (app.smsManagerRef.threads || []) : []
-    function unreadFrom(dmrId) {
-        if (!(dmrId > 0)) return 0
-        var key = "p:" + dmrId
-        for (var i = 0; i < page._smsThreads.length; i++) {
-            var th = page._smsThreads[i]
-            if (th && th.threadKey === key) return parseInt(th.unreadCount || "0") || 0
-        }
-        return 0
-    }
+    function unreadFrom(dmrId) { return page.app ? page.app.unreadFrom(dmrId) : 0 }
 
     Tokens { id: t }
 
