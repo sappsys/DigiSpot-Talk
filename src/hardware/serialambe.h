@@ -27,13 +27,23 @@
 #endif
 #include <QQueue>
 
+// A USB serial device the user can pick as vocoder or modem.
+struct SerialDevice
+{
+	QString port;	// what the port is opened with, e.g. "COM5"
+	QString name;	// e.g. "ThumbDV"
+	QString id;	// stays the same when the stick moves to another port
+	bool generic = false;	// the name says nothing about the device ("USB Serial Port")
+	bool operator==(const SerialDevice &o) const { return port == o.port && name == o.name && id == o.id; }
+};
+
 class SerialAMBE : public QObject
 {
 	Q_OBJECT
 public:
 	SerialAMBE(QString);
 	~SerialAMBE();
-	static QMap<QString, QString>  discover_devices();
+	static QList<SerialDevice> discover_devices();
 	void connect_to_serial(QString);
 	QString get_ambe_description(){ return m_description; }
 	QString get_ambe_prodid(){ return m_ambeprodid; }

@@ -32,7 +32,7 @@ The build runs on Windows, or on Linux under Wine with the Windows Qt kit instal
 
 `scripts/stage-windows-dist.sh` only swaps the EXE into an existing dist folder; it refuses to run if that folder's Qt DLLs come from a different Qt kit (after a Qt upgrade, re-run the full package).
 
-USB AMBE / MMDVM dongles use Qt SerialPort (same code path as nostar desktop). Install the dongle’s COM-port driver first; the device then appears under Settings → Vocoder / Modem.
+USB AMBE / MMDVM dongles use Qt SerialPort (same code path as nostar desktop). Install the dongle’s COM-port driver first; the device then appears under Settings → Audio & Devices, by its own name where it has one, and the vocoder choice is remembered.
 
 ## Build
 

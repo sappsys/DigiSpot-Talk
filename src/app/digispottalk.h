@@ -232,7 +232,7 @@ public slots:
     void set_toggletx(bool x) { m_toggletx = x; save_settings(); }
     void set_xrf2ref(bool x) { m_xrf2ref = x; save_settings(); }
     void set_ipv6(bool ipv6) { m_ipv6 = ipv6; save_settings(); }
-    void set_vocoder(QString vocoder) { m_vocoder = vocoder; }
+    void set_vocoder(QString vocoder);   // the user's choice, remembered between runs
     void set_modem(QString modem) { m_modem = modem; }
     void rescan_devices() { discover_devices(); }
     void set_playback(QString playback)
@@ -396,6 +396,7 @@ public slots:
     bool get_ipv6() { return m_ipv6; }
     bool get_xrf2ref() { return m_xrf2ref; }
     QString get_local_hosts(){ return m_localhosts; }
+    QString get_vocoder() { return m_vocoder; }
     QStringList get_vocoders() { return m_vocoders; }
     QStringList get_modems() { return m_modems; }
     //QStringList get_playbacks() { return m_playbacks; }
@@ -572,6 +573,9 @@ private:
     QString m_playback;
     QString m_capture;
     QStringList m_vocoders;
+    QList<SerialDevice> m_serialDevices;   // same order as the lists above, after their first entry
+    QString m_vocoderId;      // saved choice (SerialDevice::id), empty for software; kept while unplugged
+    QString m_vocoderChip;    // chip it reported last time, to name sticks that have no name of their own
     QStringList m_modems;
     QStringList m_playbacks;
     QStringList m_captures;
@@ -717,6 +721,8 @@ private slots:
 #endif
     void discover_devices();
     void on_vocoder_problem(QString reason);
+    void update_serial_lists();
+    QString serial_port_for(const QString &label) const;
 #ifndef Q_OS_ANDROID
     void poll_serial_devices();
 #endif

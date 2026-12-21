@@ -123,6 +123,8 @@ DigiSpotTalk::DigiSpotTalk(QObject *parent) :
     connect(m_USBmonitor, SIGNAL(devices_changed()), this, SLOT(discover_devices()));
 #endif
     check_host_files();
+    m_vocoderId = m_settings->value("VOCODER_DEVICE").toString();
+    m_vocoderChip = m_settings->value("VOCODER_CHIP").toString();
     discover_devices();
 #ifndef Q_OS_ANDROID
     // Android reports USB changes itself; on the desktop look for sticks plugged in or removed.
@@ -273,23 +275,60 @@ void DigiSpotTalk::discover_devices()
 {
     m_playbacks.clear();
     m_captures.clear();
-    m_vocoders.clear();
-    m_modems.clear();
     m_playbacks.append("OS Default");
     m_captures.append("OS Default");
-    m_vocoders.append("Software vocoder");
-    m_modems.append("None");
     m_playbacks.append(m_audioEngine->discover_audio_devices(AUDIO_OUT));
     m_captures.append(m_audioEngine->discover_audio_devices(AUDIO_IN));
-    QMap<QString, QString> l = SerialAMBE::discover_devices();
-    QMap<QString, QString>::const_iterator i = l.constBegin();
-
-    while (i != l.constEnd()) {
-        m_vocoders.append(i.value());
-        m_modems.append(i.value());
-        ++i;
-    }
+    m_serialDevices = SerialAMBE::discover_devices();
+    update_serial_lists();
     emit update_devices();
+}
+
+void DigiSpotTalk::update_serial_lists()
+{
+    m_vocoders = QStringList("Software vocoder");
+    m_modems = QStringList("None");
+    m_vocoder = m_vocoders.first();   // until the saved stick is plugged in
+    bool chosen = false;
+    for (const SerialDevice &d : std::as_const(m_serialDevices)) {
+        QString name = d.name;
+        if (d.generic && d.id == m_vocoderId && !m_vocoderChip.isEmpty()) {
+            name = m_vocoderChip + " stick";
+        }
+#ifdef Q_OS_ANDROID
+        QString label = name;   // the USB path means nothing to the user
+        for (int n = 2; m_modems.contains(label); ++n) {
+            label = name + " " + QString::number(n);
+        }
+#else
+        const QString label = name + " (" + d.port + ")";
+#endif
+        m_vocoders.append(label);
+        m_modems.append(label);
+        if (!chosen && !m_vocoderId.isEmpty() && d.id == m_vocoderId) {
+            m_vocoder = label;
+            chosen = true;
+        }
+    }
+}
+
+QString DigiSpotTalk::serial_port_for(const QString &label) const
+{
+    const int i = m_modems.indexOf(label);   // entry 0 is "None"
+    return (i > 0 && i <= m_serialDevices.size()) ? m_serialDevices.at(i - 1).port : QString();
+}
+
+void DigiSpotTalk::set_vocoder(QString vocoder)
+{
+    const int i = m_vocoders.indexOf(vocoder);
+    const QString id = (i > 0 && i <= m_serialDevices.size()) ? m_serialDevices.at(i - 1).id : QString();
+    m_vocoder = i > 0 ? vocoder : m_vocoders.value(0);
+    if (id != m_vocoderId) {
+        m_vocoderId = id;
+        m_vocoderChip.clear();
+    }
+    m_settings->setValue("VOCODER_DEVICE", m_vocoderId);
+    m_settings->setValue("VOCODER_CHIP", m_vocoderChip);
 }
 
 #ifndef Q_OS_ANDROID
@@ -299,12 +338,12 @@ void DigiSpotTalk::poll_serial_devices()
     if (connect_status != Mode::DISCONNECTED) {
         return;
     }
-    const QStringList found = SerialAMBE::discover_devices().values();
-    if (found == m_vocoders.mid(1)) {
+    const QList<SerialDevice> found = SerialAMBE::discover_devices();
+    if (found == m_serialDevices) {
         return;
     }
-    m_vocoders = QStringList("Software vocoder") + found;
-    m_modems = QStringList("None") + found;
+    m_serialDevices = found;
+    update_serial_lists();
     emit update_devices();
 }
 #endif
@@ -799,14 +838,8 @@ void DigiSpotTalk::process_connect()
         }
         m_odtpActive = useOdtp;
 
-        QString vocoder = "";
-        if( (m_vocoder != "Software vocoder") && (m_vocoder.contains(':')) ){
-            vocoder = m_vocoder.section(':', -1);   // the description may contain a colon
-        }
-        QString modem = "";
-        if( (m_modem != "None") && (m_modem.contains(':')) ){
-            modem = m_modem.section(':', -1);
-        }
+        const QString vocoder = serial_port_for(m_vocoder);   // empty: software vocoder
+        const QString modem = serial_port_for(m_modem);
 
         const bool txInvert = true;
         const bool rxInvert = false;
@@ -2265,6 +2298,13 @@ void DigiSpotTalk::update_data(Mode::MODEINFO info)
     if (info.ambeprodid != m_cachedAmbeProdId || info.ambeverstr != m_cachedAmbeVerStr || info.mmdvm != m_cachedMmdvmStr
         || m_cachedAmbeStatus.isEmpty()) {
         m_cachedAmbeProdId = info.ambeprodid;
+        const QString chip = info.ambeprodid.trimmed();
+        if (info.hw_vocoder_loaded && chip.startsWith("AMBE") && !m_vocoderId.isEmpty() && chip != m_vocoderChip) {
+            m_vocoderChip = chip;
+            m_settings->setValue("VOCODER_CHIP", chip);
+            update_serial_lists();
+            emit update_devices();
+        }
         m_cachedAmbeVerStr = info.ambeverstr;
         m_cachedMmdvmStr = info.mmdvm;
         m_cachedAmbeStatus = "AMBE: " + (info.ambeprodid.isEmpty() ? "No device" : info.ambeprodid);

@@ -311,6 +311,11 @@ SOURCES += \
 
 android:HEADERS += src/hardware/androidserialport.h
 HEADERS += src/hardware/serialambe.h src/hardware/serialmodem.h
+win32 {
+    SOURCES += src/hardware/winportname.cpp
+    HEADERS += src/hardware/winportname.h
+    LIBS += -lsetupapi -lcfgmgr32
+}
 # Android version name/code come from DIGISPOTTALK_VERSION at the top of this file.
 android:ANDROID_VERSION_NAME = $$DIGISPOTTALK_VERSION
 android:ANDROID_VERSION_CODE = $$DIGISPOTTALK_VERSION_CODE

@@ -1123,7 +1123,7 @@ ApplicationWindow {
         if (!digispottalk) return
         appState.vocodersModel = _toStringArray(digispottalk.get_vocoders())
         appState.modemsModel = _toStringArray(digispottalk.get_modems())
-        appState.vocoder = _pickInList(appState.vocodersModel, appState.vocoder, "Software vocoder")
+        appState.vocoder = digispottalk.get_vocoder()   // the saved stick, if it is plugged in
         appState.modem = _pickInList(appState.modemsModel, appState.modem, "None")
     }
 
@@ -1276,8 +1276,8 @@ ApplicationWindow {
         if (typeof digispottalk.set_bm_odtp === "function")
             digispottalk.set_bm_odtp(appState.bmOdtp)
 
-        // Device selections are applied before connecting (not persisted by backend).
-        digispottalk.set_vocoder(appState.vocoder)
+        // Device selections are applied before connecting (not persisted by backend). The vocoder
+        // is not pushed: the backend remembers it, also while the stick is unplugged.
         digispottalk.set_modem(appState.modem)
         digispottalk.set_playback(appState.playback)
         digispottalk.set_capture(appState.capture)

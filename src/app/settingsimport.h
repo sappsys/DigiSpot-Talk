@@ -67,7 +67,8 @@ inline const QHash<QString, KeyKind> &knownKeys()
                                 "P25HOST", "NXDNHOST", "M17HOST", "IAXHOST", "MODULE", "CALLSIGN", "DMRLAT",
                                 "DMRLONG", "DMRLOC", "DMRDESC", "DMRURL", "DMRPKGID", "DMROPTS", "MYCALL",
                                 "URCALL", "RPTR1", "RPTR2", "USRTXT", "LOCALHOSTS", "PLAYBACK", "CAPTURE",
-                                "TRANSCRIPTION_ENGINE", "TRANSCRIPTION_LANGUAGE", "TRANSCRIPTION_MODEL"})
+                                "TRANSCRIPTION_ENGINE", "TRANSCRIPTION_LANGUAGE", "TRANSCRIPTION_MODEL",
+                                "VOCODER_DEVICE", "VOCODER_CHIP"})
             k.insert(QString::fromLatin1(key), KeyKind::Text);
         for (const char *key : {"IPV6", "TXTOGGLE", "BM_ODTP", "XRF2REF", "ModemTxInvert", "ModemRxInvert",
                                 "ModemPTTInvert", "REPLAY_ENABLED", "REPLAY_ENABLED_CHOICE", "REPLAY_RECORD_TX",

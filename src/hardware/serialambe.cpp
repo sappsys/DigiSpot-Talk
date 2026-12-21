@@ -15,7 +15,6 @@
 	along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-#include <QMap>
 #include <QThread>
 #include <QTimer>
 #include <QDebug>
@@ -23,6 +22,11 @@
 #ifndef Q_OS_ANDROID
 #include <QSerialPortInfo>
 #endif
+#ifdef Q_OS_WIN
+#include "winportname.h"
+#endif
+#include <QHash>
+#include <QRegularExpression>
 #include <algorithm>
 #include "serialambe.h"
 
@@ -134,40 +138,70 @@ void SerialAMBE::write_packet(const uint8_t *p, int len)
 	m_serial->write(reinterpret_cast<char *>(const_cast<uint8_t *>(p)), len);
 }
 
-QMap<QString, QString> SerialAMBE::discover_devices()
+static bool is_generic_name(const QString &name)
 {
-	QMap<QString, QString> devlist;
-	const QString blankString = "N/A";
-	QString out;
-#ifndef Q_OS_ANDROID
-	const auto serialPortInfos = QSerialPortInfo::availablePorts();
+	static const QRegularExpression re(QStringLiteral(
+		"^(|null|usb[ -]?serial.*|usb (uart|device)|ft23\\w+.*|usb.*uart.*|cp21\\d\\d.*|silicon labs cp21.*|ch34\\d.*|usb[\\d.]*-ser.*|communications port)$"),
+		QRegularExpression::CaseInsensitiveOption);
+	return re.match(name).hasMatch();
+}
 
-	if(serialPortInfos.count()){
-		for(const QSerialPortInfo &serialPortInfo : serialPortInfos) {
-			out = "Port: " + serialPortInfo.portName() + ENDLINE
-				+ "Location: " + serialPortInfo.systemLocation() + ENDLINE
-				+ "Description: " + (!serialPortInfo.description().isEmpty() ? serialPortInfo.description() : blankString) + ENDLINE
-				+ "Manufacturer: " + (!serialPortInfo.manufacturer().isEmpty() ? serialPortInfo.manufacturer() : blankString) + ENDLINE
-				+ "Serial number: " + (!serialPortInfo.serialNumber().isEmpty() ? serialPortInfo.serialNumber() : blankString) + ENDLINE
-				+ "Vendor Identifier: " + (serialPortInfo.hasVendorIdentifier() ? QByteArray::number(serialPortInfo.vendorIdentifier(), 16) : blankString) + ENDLINE
-				+ "Product Identifier: " + (serialPortInfo.hasProductIdentifier() ? QByteArray::number(serialPortInfo.productIdentifier(), 16) : blankString) + ENDLINE;
-            //fprintf(stderr, "%s", out.toStdString().c_str());fflush(stderr);
+#ifndef Q_OS_ANDROID
+// The product name stored in the stick, which on Windows is not what the port list shows.
+static QString product_name(const QSerialPortInfo &info)
+{
 #ifdef Q_OS_WIN
-			// "USB Serial Port:COM5" rather than "USB Serial Port:\\.\COM5"
-			const QString port = serialPortInfo.portName();
-#else
-			const QString port = serialPortInfo.systemLocation();
+	const QString own = QString::fromStdWString(win_usb_product_name(info.portName().toStdWString())).trimmed();
+	if(!own.isEmpty()){
+		return own;
+	}
 #endif
-			devlist[port] = serialPortInfo.description() + ":" + port;
+	return info.description().trimmed();
+}
+#endif
+
+QList<SerialDevice> SerialAMBE::discover_devices()
+{
+	QList<SerialDevice> devices;
+#ifndef Q_OS_ANDROID
+	// This runs every few seconds, so ask for the name only when a device is new.
+	static QHash<QString, QString> names;
+	QHash<QString, QString> seen;
+	for(const QSerialPortInfo &info : QSerialPortInfo::availablePorts()){
+		SerialDevice d;
+#ifdef Q_OS_WIN
+		d.port = info.portName();
+#else
+		d.port = info.systemLocation();
+#endif
+		d.id = QString("%1:%2:%3").arg(info.vendorIdentifier(), 4, 16, QChar('0'))
+			.arg(info.productIdentifier(), 4, 16, QChar('0'))
+			.arg(info.serialNumber().isEmpty() ? d.port : info.serialNumber());
+		const QString key = d.port + '|' + d.id;
+		d.name = names.contains(key) ? names.value(key) : product_name(info);
+		seen.insert(key, d.name);
+		d.generic = is_generic_name(d.name);
+		if(d.name.isEmpty()){
+			d.name = "Serial port";
 		}
+		devices.append(d);
 	}
+	names = seen;
+	std::sort(devices.begin(), devices.end(), [](const SerialDevice &a, const SerialDevice &b){ return a.port < b.port; });
 #else
-	QStringList list = AndroidSerialPort::GetInstance().discover_devices();
-	for ( const auto& i : list  ){
-		devlist[i] = i;
+	for(const QString &i : AndroidSerialPort::GetInstance().discover_devices()){	// "product name:device path"
+		SerialDevice d;
+		d.port = i.section(':', -1);
+		d.name = i.section(':', 0, -2).trimmed();
+		d.id = d.name;	// the path changes each time the stick is plugged in
+		d.generic = is_generic_name(d.name);
+		if(d.name.isEmpty() || (d.name == "null")){
+			d.name = "USB serial device";
+		}
+		devices.append(d);
 	}
 #endif
-return devlist;
+	return devices;
 }
 
 void SerialAMBE::connect_to_serial(QString p)
@@ -190,7 +224,7 @@ void SerialAMBE::connect_to_serial(QString p)
 			+ "Vendor Identifier: " + (info.hasVendorIdentifier() ? QByteArray::number(info.vendorIdentifier(), 16) : blankString) + ENDLINE
 			+ "Product Identifier: " + (info.hasProductIdentifier() ? QByteArray::number(info.productIdentifier(), 16) : blankString) + ENDLINE;
 		fprintf(stderr, "%s", out.toStdString().c_str());fflush(stderr);
-		m_description = info.description();
+		m_description = product_name(info);
 
 		if(m_description == "DV Dongle"){
 			br = 230400;
