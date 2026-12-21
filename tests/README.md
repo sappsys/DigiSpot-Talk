@@ -29,6 +29,7 @@ fixed seed, so runs are repeatable.
 - RS(12,9): round trip and detection of one- and two-byte errors.
 - YSF FICH: round trip, every single-bit error, random double errors, noise rejected.
 - Settings import: a file exported by DroidStar restores, passwords included.
+- App update: files are replaced, and put back if any of them cannot be.
 - M17 convolutional code: LSF and data frames round-trip, single-bit errors corrected.
 
 ## Bugs found by this suite (fixed)

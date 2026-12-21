@@ -18,6 +18,7 @@
 #include "M17Convolution.h"
 #include "YSFFICH.h"
 #include "settingsimport.h"
+#include "updateswap.h"
 
 namespace {
 
@@ -105,6 +106,8 @@ class TestCodecs : public QObject
 
 private slots:
     void settings_importsDroidStarExport();
+    void update_replacesFiles();
+    void update_rollsBackOnFailure();
     // SHA-256
     void sha256_knownAnswers_data();
     void sha256_knownAnswers();
@@ -860,6 +863,59 @@ void TestCodecs::settings_importsDroidStarExport()
     QCOMPARE(dest.value("BMPASSWORD").toString(), pass);
     QVERIFY(!dest.contains("BMPASSWORD_SEC"));
     QVERIFY(!dest.contains("NOT_A_DROIDSTAR_KEY"));
+}
+
+static void writeFile(const QString &path, const QByteArray &text)
+{
+    QVERIFY(QDir().mkpath(QFileInfo(path).absolutePath()));
+    QFile f(path);
+    QVERIFY(f.open(QIODevice::WriteOnly));
+    f.write(text);
+}
+
+static QByteArray readFile(const QString &path)
+{
+    QFile f(path);
+    return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray("<missing>");
+}
+
+void TestCodecs::update_replacesFiles()
+{
+    QTemporaryDir dir;
+    const QString app = dir.filePath("app \u00e9"), fresh = app + "/.update/new/rel", old = app + "/.update/old";
+    writeFile(app + "/app.exe", "old");
+    writeFile(app + "/qml/a/x.dll", "old");
+    writeFile(app + "/mine.txt", "user file");
+    writeFile(fresh + "/app.exe", "new");
+    writeFile(fresh + "/qml/a/x.dll", "new");
+    writeFile(fresh + "/plugins/added.dll", "new");
+    QString error;
+    QVERIFY2(UpdateSwap::apply(fresh, app, old, &error), qPrintable(error));
+    QCOMPARE(readFile(app + "/app.exe"), QByteArray("new"));
+    QCOMPARE(readFile(app + "/qml/a/x.dll"), QByteArray("new"));
+    QCOMPARE(readFile(app + "/plugins/added.dll"), QByteArray("new"));
+    QCOMPARE(readFile(app + "/mine.txt"), QByteArray("user file"));
+    QCOMPARE(readFile(old + "/app.exe"), QByteArray("old"));
+}
+
+void TestCodecs::update_rollsBackOnFailure()
+{
+    QTemporaryDir dir;
+    const QString app = dir.filePath("app"), fresh = app + "/.update/new/rel", old = app + "/.update/old";
+    const QStringList names{ "a.dll", "b/b.dll", "c.dll", "d.dll" };
+    for (const QString &n : names) {
+        writeFile(app + "/" + n, "old");
+        writeFile(fresh + "/" + n, "new");
+    }
+    writeFile(fresh + "/blocked/z.dll", "new");
+    writeFile(app + "/blocked", "a file where the update needs a folder");
+    QString error;
+    QVERIFY(!UpdateSwap::apply(fresh, app, old, &error));
+    QVERIFY(error.contains("blocked"));
+    for (const QString &n : names)
+        QCOMPARE(readFile(app + "/" + n), QByteArray("old"));
+    QVERIFY(!UpdateSwap::hasFiles(old));
+    QVERIFY(!UpdateSwap::apply(dir.filePath("nothing"), app, old, &error));
 }
 
 QTEST_APPLESS_MAIN(TestCodecs)

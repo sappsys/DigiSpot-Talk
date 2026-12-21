@@ -132,7 +132,7 @@ android:SOURCES += src/hardware/androidserialport.cpp src/platform/android_platf
 !android:SOURCES += src/platform/desktop_platform.cpp
 # Saved-password protection (src/app/secretstore.h): Android Keystore via SecretStore.java, Windows DPAPI,
 # plaintext fallback elsewhere.
-HEADERS += src/app/secretstore.h src/app/settingsimport.h
+HEADERS += src/app/secretstore.h src/app/settingsimport.h src/app/updateswap.h
 win32:LIBS += -lcrypt32
 
 SOURCES += src/hardware/serialambe.cpp src/hardware/serialmodem.cpp src/app/secretstore.cpp
@@ -147,6 +147,7 @@ resources.files = qml/Main.qml \
                   assets/fonts/Outfit-SemiBold.ttf \
                   assets/fonts/Outfit-Bold.ttf \
                   qml/components/BottomNav.qml \
+                  qml/components/UpdateDialog.qml \
                   assets/images/digispottalk.png \
                   qml/theme/Tokens.qml \
                   qml/components/AppCard.qml \

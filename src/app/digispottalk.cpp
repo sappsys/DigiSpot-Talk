@@ -131,6 +131,7 @@ DigiSpotTalk::DigiSpotTalk(QObject *parent) :
     QTimer *serialPoll = new QTimer(this);
     connect(serialPoll, &QTimer::timeout, this, &DigiSpotTalk::poll_serial_devices);
     serialPoll->start(3000);
+    clean_up_desktop_update();
 #endif
     process_settings();
 

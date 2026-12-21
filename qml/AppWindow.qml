@@ -139,16 +139,18 @@ ApplicationWindow {
     property bool initializing: false
 
     // ─────────────────────────────────────────────────────────
-    // SAFE AREA (extra insets; zero because the system bars already pad the window)
+    // SAFE AREA (camera cutout and system bars: on Android the window covers the whole screen)
     // ─────────────────────────────────────────────────────────
     QtObject {
         id: safeAreaObj
-        property real top: 0
-        property real left: 0
-        property real bottom: 0
-        property real right: 0
+        property real top: window.SafeArea.margins.top
+        property real left: window.SafeArea.margins.left
+        property real bottom: window.SafeArea.margins.bottom
+        property real right: window.SafeArea.margins.right
     }
     readonly property var safeArea: safeAreaObj
+    // The navigation bar covers the bottom inset itself when it is shown
+    readonly property real pageInsetBottom: footer && footer.visible ? 0 : safeAreaObj.bottom
 
     // ─────────────────────────────────────────────────────────
     // RESPONSIVE NAVIGATION
@@ -2593,6 +2595,9 @@ ApplicationWindow {
     footer: BottomNav {
         visible: !window.navDocked && !Qt.inputMethod.visible
         opacity: 1 - splashOverlay.opacity
+        insetBottom: safeAreaObj.bottom
+        insetLeft: safeAreaObj.left
+        insetRight: safeAreaObj.right
         currentKey: window.currentPage
         unread: window.unreadMessages
         liveCount: appState.hoselineActiveFavCount || 0
@@ -2634,10 +2639,7 @@ ApplicationWindow {
         Flickable {
             id: drawerFlick
             anchors.fill: parent
-            anchors.leftMargin: 14 + safeAreaObj.left
-            anchors.rightMargin: 14
-            anchors.topMargin: window.navDocked ? 14 : 14 + safeAreaObj.top
-            anchors.bottomMargin: 14 + safeAreaObj.bottom
+            anchors.margins: 14   // the Drawer's own padding already covers the safe area
             contentWidth: width
             // Imperative: binding contentHeight to a ColumnLayout that also sized
             // itself from the Flickable height froze the side menu under load.
@@ -2957,7 +2959,7 @@ ApplicationWindow {
         anchors.fill: parent
         anchors.leftMargin: window.navDocked ? navDrawer.width : safeAreaObj.left
         anchors.rightMargin: safeAreaObj.right
-        anchors.bottomMargin: safeAreaObj.bottom
+        anchors.bottomMargin: window.pageInsetBottom
 
         BusyIndicator {
             anchors.centerIn: parent
@@ -3018,13 +3020,34 @@ ApplicationWindow {
         onSettingsRequested: window.requestNavigate("settings")
     }
 
+    // Windows: say once per start when a newer release is out, and offer to install it.
+    Timer {
+        id: updateCheckTimer
+        interval: 5000
+        running: window.isWindows && window.initialized
+        onTriggered: if (digispottalk) digispottalk.check_app_update()
+    }
+    property bool _updateOffered: false
+    Connections {
+        target: window.isWindows ? digispottalk : null
+        function onAppUpdateChanged() {
+            if (window._updateOffered || !digispottalk.appUpdateNewer || digispottalk.appUpdatePhase !== "ready") return
+            window._updateOffered = true
+            if (window.currentPage !== "about") updateDialog.open()   // About shows the same thing
+        }
+    }
+    UpdateDialog {
+        id: updateDialog
+        backend: digispottalk
+    }
+
     Toast {
         id: toaster
         anchors.fill: parent
         anchors.leftMargin: window.navDocked ? navDrawer.width : safeAreaObj.left
         anchors.rightMargin: safeAreaObj.right
         // Pages can lift the toast above their own bottom bars (e.g. the Messages composer / keyboard)
-        bottomOffset: safeAreaObj.bottom + ((window.currentPageItem && window.currentPageItem.toastBottomInset !== undefined)
+        bottomOffset: window.pageInsetBottom + ((window.currentPageItem && window.currentPageItem.toastBottomInset !== undefined)
                                             ? window.currentPageItem.toastBottomInset : 0)
         z: 100
     }

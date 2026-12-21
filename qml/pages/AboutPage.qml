@@ -45,12 +45,15 @@ Page {
     readonly property int updatePercent: page.digispottalkRef ? page.digispottalkRef.appUpdatePercent : -1
     readonly property string updateDetail: page.digispottalkRef ? (page.digispottalkRef.appUpdateDetail || "") : ""
 
+    readonly property bool updatesSupported: androidBuild || windowsBuild
+    readonly property bool updateBusy: updatePhase === "downloading" || updatePhase === "installing"
+
     readonly property string availableLabel: {
         if (page.updatePhase === "checking")
             return qsTr("Checking…")
-        if (page.updatePhase === "failed")
+        if (page.updatePhase === "failed" && page.updateAvailable === "")
             return qsTr("Check Failed")
-        if (page.updatePhase === "downloading")
+        if (page.updatePhase === "downloading" || page.updatePhase === "installing")
             return page.updateAvailable !== "" ? page.updateAvailable : qsTr("Downloading…")
         if (page.updateNewer && page.updateAvailable !== "")
             return page.updateAvailable
@@ -60,6 +63,8 @@ Page {
     }
 
     readonly property string updateButtonText: {
+        if (page.updatePhase === "installing")
+            return qsTr("Installing…")
         if (page.updatePhase === "downloading") {
             if (page.updatePercent >= 0)
                 return qsTr("Update %1%").arg(page.updatePercent)
@@ -73,7 +78,7 @@ Page {
     readonly property bool aboutCurrent: parent && parent.isCurrent === true
 
     function requestUpdateCheck() {
-        if (page.androidBuild && page.digispottalkRef)
+        if (page.updatesSupported && page.digispottalkRef)
             page.digispottalkRef.check_app_update()
     }
 
@@ -152,7 +157,7 @@ Page {
             }
 
             AppCard {
-                visible: page.androidBuild
+                visible: page.updatesSupported
                 Layout.fillWidth: true
                 ColumnLayout {
                     anchors.fill: parent
@@ -185,9 +190,17 @@ Page {
                         Layout.fillWidth: true
                         text: page.updateButtonText
                         glyph: "\uf019"
-                        tone: page.updateNewer && page.updatePhase !== "downloading" ? "primary" : "neutral"
-                        enabled: page.updateNewer && page.updatePhase !== "downloading"
+                        tone: page.updateNewer && !page.updateBusy ? "primary" : "neutral"
+                        enabled: page.updateNewer && !page.updateBusy
                         onClicked: if (page.digispottalkRef) page.digispottalkRef.install_app_update()
+                    }
+
+                    AppButton {
+                        Layout.fillWidth: true
+                        visible: page.updatePhase === "failed"
+                        text: qsTr("Open the releases page")
+                        glyph: "\uf08e"
+                        onClicked: Qt.openUrlExternally("https://github.com/sappsys/DigiSpot-Talk/releases/latest")
                     }
                 }
             }

@@ -66,9 +66,12 @@ The installer's `AppId` is intentionally unchanged from earlier releases so new 
 
 Windows and Android always ship the same version, set once as `DIGISPOTTALK_VERSION` at the top of `DigiSpotTalk.pro` (`scripts/check-versions.sh` verifies everything derived from it). Record changes in [CHANGELOG.md](../CHANGELOG.md) and mark anything that applies to one platform only.
 
+## In-app update
+
+A few seconds after start the app looks at the GitHub releases and offers a newer version. "Update now" downloads `DigiSpot-Talk-<version>-windows-x64.zip`, checks its SHA-256, unpacks it with Windows' own `tar.exe` into `.update` inside the app folder, swaps the files (putting the old ones back if any step fails) and restarts. So the published zip must keep that name and contain a single folder with `DigiSpotTalk.exe` in it. If the app folder is not writable, the user is sent to the releases page.
+
 ## Not in the Windows build
 
-- Android in-app APK Update
 - Bluetooth LE PTT buttons
 
 Keyboard PTT, QSO Replay (WAV), BrandMeister scan, DMR SMS, settings export/restore, Neural AI TX clarity (GTCRN), and serial dongles are in scope. The build script copies sherpa-onnx / onnxruntime DLLs from `third_party/sherpa-onnx/lib/win-x64/` into the package.

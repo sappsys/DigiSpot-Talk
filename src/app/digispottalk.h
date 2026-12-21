@@ -699,6 +699,10 @@ private:
     QString m_appUpdateSha256;     // lower-case hex from the release asset digest or .sha256 file
     QString m_appUpdateShaUrl;     // <asset>.sha256 download when the asset has no digest
     void start_app_update_download();
+#ifndef Q_OS_ANDROID
+    void install_desktop_update(const QString &zipPath);
+    void clean_up_desktop_update();
+#endif
     bool app_update_file_matches(const QString &path) const;
     qint64 m_appUpdateSize { 0 };
     int m_appUpdatePercent { -1 };

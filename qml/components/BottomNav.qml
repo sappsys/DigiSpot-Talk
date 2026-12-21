@@ -42,13 +42,22 @@ Rectangle {
 
     Tokens { id: t }
 
-    implicitHeight: 64
+    // Room for the gesture bar and, in landscape, the camera cutout
+    property real insetBottom: 0
+    property real insetLeft: 0
+    property real insetRight: 0
+
+    implicitHeight: 64 + insetBottom
     color: t.surface2
 
     Rectangle { width: parent.width; height: 1; color: t.stroke }
 
     Row {
+        id: tabRow
         anchors.fill: parent
+        anchors.bottomMargin: root.insetBottom
+        anchors.leftMargin: root.insetLeft
+        anchors.rightMargin: root.insetRight
 
         Repeater {
             model: root.items
@@ -58,8 +67,8 @@ Rectangle {
                 readonly property bool active: root.activeKey === modelData.key
                 readonly property int count: modelData.key === "messages" ? root.unread
                                            : modelData.key === "scan" ? root.liveCount : 0
-                width: root.width / root.items.length
-                height: root.height
+                width: tabRow.width / root.items.length
+                height: tabRow.height
 
                 Accessible.role: Accessible.PageTab
                 Accessible.name: count > 0 ? modelData.title + " " + count : modelData.title

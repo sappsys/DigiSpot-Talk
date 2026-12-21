@@ -102,7 +102,7 @@ Releases before 1.0.0 used lettered versions that followed DroidStar (`0.45.07a`
 1. Set `DIGISPOTTALK_VERSION`, add the version to `CHANGELOG.md`, and run `scripts/check-versions.sh`.
 2. Commit, then build both platforms.
 3. Push `Main`, then the tag: `git tag v<version> && git push origin v<version>`. The tag must match `scripts/version.sh --tag`.
-4. When CI passes, run `gh release create v<version>` with the APK, the Windows zip and their `.sha256` files.
+4. When CI passes, run `gh release create v<version>` with the APK, the Windows zip and their `.sha256` files. Keep the file names the scripts give them: the in-app updates on both platforms look for those.
 
 Keep a version bump local until the release it belongs to, so the public `Main` always builds the released version.
 

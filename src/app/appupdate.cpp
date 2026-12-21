@@ -27,7 +27,10 @@
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
+#include <QProcess>
+#include <QCoreApplication>
 #include <QRegularExpression>
+#include "updateswap.h"
 #include <QTimer>
 
 #ifdef Q_OS_ANDROID
@@ -97,6 +100,33 @@ QString androidFilesDir()
     if (!dir.isValid())
         return QString();
     return dir.callObjectMethod("getAbsolutePath", "()Ljava/lang/String;").toString();
+}
+#endif
+
+// In-app updates: the APK on Android, the zip of the self-contained folder on Windows.
+#if defined(Q_OS_ANDROID) || defined(Q_OS_WIN)
+constexpr bool kUpdatesSupported = true;
+#else
+constexpr bool kUpdatesSupported = false;
+#endif
+
+bool isUpdateAsset(const QString &name)
+{
+#ifdef Q_OS_ANDROID
+    return name.endsWith(QLatin1String(".apk"), Qt::CaseInsensitive)
+        && name.contains(QLatin1String("arm64"), Qt::CaseInsensitive)
+        && !name.contains(QLatin1String("debug"), Qt::CaseInsensitive);
+#else
+    return name.startsWith(QLatin1String("DigiSpot-Talk-"), Qt::CaseInsensitive)
+        && name.endsWith(QLatin1String("-windows-x64.zip"), Qt::CaseInsensitive);
+#endif
+}
+
+#ifndef Q_OS_ANDROID
+// Working folder of an update, inside the app folder so files can be moved without copying.
+QString desktopUpdateDir()
+{
+    return QCoreApplication::applicationDirPath() + QStringLiteral("/.update");
 }
 #endif
 
@@ -203,7 +233,7 @@ void DigiSpotTalk::settle_app_update_reply(QNetworkReply *reply)
     QString sha;
     QString shaFileUrl;
     bool sawRelease = false;
-    bool sawApk = false;
+    bool sawAsset = false;
     for (const QJsonValue &relVal : releases) {
         const QJsonObject rel = relVal.toObject();
         if (rel.value(QStringLiteral("draft")).toBool() || rel.value(QStringLiteral("prerelease")).toBool())
@@ -221,11 +251,7 @@ void DigiSpotTalk::settle_app_update_reply(QNetworkReply *reply)
             const QJsonObject asset = value.toObject();
             const QString name = asset.value(QStringLiteral("name")).toString();
             const QString download = asset.value(QStringLiteral("browser_download_url")).toString();
-            if (!name.endsWith(QLatin1String(".apk"), Qt::CaseInsensitive))
-                continue;
-            if (name.contains(QLatin1String("debug"), Qt::CaseInsensitive))
-                continue;
-            if (!name.contains(QLatin1String("arm64"), Qt::CaseInsensitive))
+            if (!isUpdateAsset(name))
                 continue;
             if (!download.startsWith(QLatin1String("https://github.com/sappsys/DigiSpot-Talk/")))
                 continue;
@@ -237,7 +263,7 @@ void DigiSpotTalk::settle_app_update_reply(QNetworkReply *reply)
         }
         if (assetUrl.isEmpty())
             continue;
-        // Older releases have no digest field: look for "<asset>.sha256" next to the APK.
+        // Older releases have no digest field: look for "<asset>.sha256" next to it.
         QString shaUrl;
         if (assetSha.isEmpty()) {
             for (const QJsonValue &value : assets) {
@@ -250,7 +276,7 @@ void DigiSpotTalk::settle_app_update_reply(QNetworkReply *reply)
                 }
             }
         }
-        sawApk = true;
+        sawAsset = true;
         if (published.ok && !isNewerVersion(candidate, published))
             continue;
         published = candidate;
@@ -270,7 +296,7 @@ void DigiSpotTalk::settle_app_update_reply(QNetworkReply *reply)
     m_appUpdateShaUrl = shaFileUrl;
     m_appUpdateVersion = version;
     m_appUpdatePath.clear();
-    if (sawRelease && !sawApk) {
+    if (sawRelease && !sawAsset) {
         m_appUpdateNewer = false;
         publish_app_update(QStringLiteral("failed"), QString(), false, -1, QString());
         return;
@@ -285,13 +311,13 @@ void DigiSpotTalk::settle_app_update_reply(QNetworkReply *reply)
 
 void DigiSpotTalk::check_app_update()
 {
-#ifndef Q_OS_ANDROID
-    publish_app_update(QStringLiteral("ready"), QString(), false, -1, QString());
-    return;
-#else
+    if (!kUpdatesSupported) {
+        publish_app_update(QStringLiteral("ready"), QString(), false, -1, QString());
+        return;
+    }
     if (m_appUpdateReply)
         return;
-    if (m_appUpdatePhase == QLatin1String("downloading"))
+    if (m_appUpdatePhase == QLatin1String("downloading") || m_appUpdatePhase == QLatin1String("installing"))
         return;
     publish_app_update(QStringLiteral("checking"), QString(), false, -1, QString());
     if (!m_appUpdateNam)
@@ -321,7 +347,6 @@ void DigiSpotTalk::check_app_update()
             publish_app_update(QStringLiteral("failed"), QString(), false, -1, QString());
         }
     });
-#endif
 }
 
 bool DigiSpotTalk::app_update_file_matches(const QString &path) const
@@ -339,14 +364,13 @@ bool DigiSpotTalk::app_update_file_matches(const QString &path) const
 
 void DigiSpotTalk::install_app_update()
 {
-#ifndef Q_OS_ANDROID
-    return;
-#else
-    if (!m_appUpdateNewer || m_appUpdateUrl.isEmpty() || m_appUpdateReply)
+    if (!kUpdatesSupported || !m_appUpdateNewer || m_appUpdateUrl.isEmpty() || m_appUpdateReply)
+        return;
+    if (m_appUpdatePhase == QLatin1String("installing"))
         return;
 
     if (m_appUpdateSha256.isEmpty() && !m_appUpdateShaUrl.isEmpty()) {
-        // Fetch "<asset>.sha256" first; the APK is never installed without a checksum.
+        // Fetch "<asset>.sha256" first; nothing is ever installed without a checksum.
         if (!m_appUpdateNam)
             m_appUpdateNam = new QNetworkAccessManager(this);
         QNetworkRequest request{QUrl(m_appUpdateShaUrl)};
@@ -382,6 +406,17 @@ void DigiSpotTalk::install_app_update()
         return;
     }
 
+#ifndef Q_OS_ANDROID
+    const QString work = desktopUpdateDir();
+    QDir(work).removeRecursively();   // left over from an earlier attempt
+    if (!QDir().mkpath(work)) {
+        publish_app_update(QStringLiteral("failed"), m_appUpdateVersion, true, -1,
+                           QStringLiteral("The app cannot write to its own folder. Download the new version from the releases page instead."));
+        return;
+    }
+    m_appUpdatePath = work + QStringLiteral("/download.zip");
+    start_app_update_download();
+#else
     const QString root = androidFilesDir();
     if (root.isEmpty()) {
         publish_app_update(QStringLiteral("failed"), m_appUpdateVersion, true, -1,
@@ -405,9 +440,81 @@ void DigiSpotTalk::install_app_update()
 #endif
 }
 
+#ifndef Q_OS_ANDROID
+// Unpack the verified zip next to the app, swap the files and restart.
+void DigiSpotTalk::install_desktop_update(const QString &zipPath)
+{
+    publish_app_update(QStringLiteral("installing"), m_appUpdateVersion, true, -1, QString());
+    const QString unpackDir = desktopUpdateDir() + QStringLiteral("/new");
+    QDir().mkpath(unpackDir);
+    const auto failed = [this](const QString &why) {
+        qWarning() << "Update install failed:" << why;
+        if (!UpdateSwap::hasFiles(desktopUpdateDir() + QStringLiteral("/old"))) {
+            QDir(desktopUpdateDir()).removeRecursively();
+        } else {
+            // The roll-back was incomplete: keep the old files, also at the next start.
+            QFile keep(desktopUpdateDir() + QStringLiteral("/keep"));
+            if (!keep.open(QIODevice::WriteOnly))
+                qWarning() << "Could not mark the old files to be kept";
+        }
+        publish_app_update(QStringLiteral("failed"), m_appUpdateVersion, true, -1, why);
+    };
+
+    QProcess *tar = new QProcess(this);
+#ifdef Q_OS_WIN
+    // Part of Windows since 10 1803, and unpacks zip files. Full path, so nothing else is run.
+    const QString program = qEnvironmentVariable("SystemRoot", QStringLiteral("C:\\Windows")) + QStringLiteral("\\System32\\tar.exe");
+#else
+    const QString program = QStringLiteral("bsdtar");
+#endif
+    connect(tar, &QProcess::errorOccurred, this, [tar, failed](QProcess::ProcessError e) {
+        if (e == QProcess::FailedToStart) {
+            tar->deleteLater();
+            failed(QStringLiteral("The update could not be unpacked."));
+        }
+    });
+    connect(tar, &QProcess::finished, this, [this, tar, unpackDir, failed](int code, QProcess::ExitStatus status) {
+        tar->deleteLater();
+        const QString exe = QFileInfo(QCoreApplication::applicationFilePath()).fileName();
+        const QStringList top = QDir(unpackDir).entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+        const QString release = unpackDir + QLatin1Char('/') + top.value(0);
+        if (status != QProcess::NormalExit || code != 0 || top.size() != 1
+            || !QFileInfo(release + QLatin1Char('/') + exe).isFile()) {
+            failed(QStringLiteral("The update could not be unpacked."));
+            return;
+        }
+        QString error;
+        const QString appDir = QCoreApplication::applicationDirPath();
+        const QString oldDir = desktopUpdateDir() + QStringLiteral("/old");
+        if (!UpdateSwap::apply(release, appDir, oldDir, &error)) {
+            failed(error + QStringLiteral(" The update was not installed."));
+            return;
+        }
+        publish_app_update(QStringLiteral("installing"), m_appUpdateVersion, true, 100, QString());
+        if (!QProcess::startDetached(appDir + QLatin1Char('/') + exe, QStringList(), appDir))
+            qWarning() << "Update installed, but the new version did not start";
+        QCoreApplication::quit();
+    });
+    // Relative names: tar can stumble over accented characters in a full path.
+    tar->setWorkingDirectory(QFileInfo(zipPath).absolutePath());
+    tar->start(program, {QStringLiteral("-xf"), QFileInfo(zipPath).fileName(), QStringLiteral("-C"), QStringLiteral("new")});
+}
+
+// The files of the previous version stay in use until it has closed, so remove them later.
+void DigiSpotTalk::clean_up_desktop_update()
+{
+    if (!kUpdatesSupported)
+        return;
+    QTimer::singleShot(15000, this, [this]() {
+        if (m_appUpdatePhase != QLatin1String("downloading") && m_appUpdatePhase != QLatin1String("installing")
+            && !QFileInfo::exists(desktopUpdateDir() + QStringLiteral("/keep")))
+            QDir(desktopUpdateDir()).removeRecursively();
+    });
+}
+#endif
+
 void DigiSpotTalk::start_app_update_download()
 {
-#ifdef Q_OS_ANDROID
     m_appUpdateFile = new QFile(m_appUpdatePath);
     if (!m_appUpdateFile->open(QIODevice::WriteOnly)) {
         delete m_appUpdateFile;
@@ -487,7 +594,10 @@ void DigiSpotTalk::start_app_update_download()
                                   QStringLiteral("The download did not match the release checksum, so it was not installed."));
             return;
         }
+#ifdef Q_OS_ANDROID
         launch_app_update_installer(path);
-    });
+#else
+        install_desktop_update(path);
 #endif
+    });
 }
