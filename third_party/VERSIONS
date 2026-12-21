@@ -1,0 +1,29 @@
+# Prebuilt third-party binaries committed to this repository.
+# Versions were read from the binaries themselves (`strings`), because they were not
+# recorded when the files were added. Update this file whenever a binary changes, and
+# keep the SHA-256 column in step (sha256sum <path>). Paths are relative to third_party/.
+#
+# component      version       platform              path                                                  sha256
+openssl          3.5.10        android arm64-v8a     android_openssl/arm64-v8a/libcrypto_3.so               d0fef09c28263a716a310e8d04d1154ec011c0c2eb7732b970d3005601aed39a
+openssl          3.5.10        android arm64-v8a     android_openssl/arm64-v8a/libssl_3.so                  adc4d9c2fccb34724b459213a15189dbef2c057569f295b442ee070d7c2bfc3e
+onnxruntime      1.28.2        android arm64-v8a     sherpa-onnx/lib/android-arm64-v8a/libonnxruntime.so    33847ad43bffe204699fd4a27f7f3603452a8cdaf2f9a44983a0bc31ffcf2da1
+sherpa-onnx      2.0.1         android arm64-v8a     sherpa-onnx/lib/android-arm64-v8a/libsherpa-onnx-c-api.so  0eadae93c4d595a26584d7eebde7b397b9a36d01eee3ebc7262e0d34df2fce10
+onnxruntime      1.28.2        windows x64           sherpa-onnx/lib/win-x64/onnxruntime.dll                7f66f939a881baf4f46a2216496798edf4a1429878b646d12674aa62f27d8a25
+onnxruntime      1.28.2        windows x64           sherpa-onnx/lib/win-x64/onnxruntime_providers_shared.dll  551d0e1fe4c227d8542314ba718d52f4379e0c7bfe729a37c59833a884e27b4d
+onnxruntime      1.28.2        windows x64 (MinGW)   sherpa-onnx/lib/win-x64/libonnxruntime.dll.a           7ea750816383756e5652f5dba7648d8ab52f7437b2b741669d08b9c75db90c3f
+sherpa-onnx      2.0.1         windows x64           sherpa-onnx/lib/win-x64/sherpa-onnx-c-api.dll          ee2af9f49b8fc5dae135ad20c0b955cbab90d17b79cc1ad0db91e03b24962f68
+sherpa-onnx      2.0.1         windows x64 (MinGW)   sherpa-onnx/lib/win-x64/libsherpa-onnx-c-api.dll.a     d389e34026f71cc19de61a1ed82e0891959b841081b7c1b428344ce85ed73772
+onnxruntime      unverified    ios arm64             sherpa-onnx/lib/ios-arm64/libonnxruntime.a             2cc9482bc145529507a98053c2a7b75711de43a0edbaa3742dcf56a18a359b9f
+sherpa-onnx      unverified    ios arm64             sherpa-onnx/lib/ios-arm64/libsherpa-onnx.a             520996b4ce56d94808d0d50b344ce61e31f282b5901233b14613675e0ce23769
+onnxruntime      unverified    ios simulator         sherpa-onnx/lib/ios-simulator/libonnxruntime.a         d27f976fc8bb6b6b0a0f8aff67f9c12538e71d45e820ae53aa68ea5f76a1c31e
+sherpa-onnx      unverified    ios simulator         sherpa-onnx/lib/ios-simulator/libsherpa-onnx.a         b2a03d049e71649c21c4448ae0af49cd11a1aa78b4707c6c59c324940706a461
+gtcrn model      gtcrn_simple  all                   sherpa-onnx/models/gtcrn_simple.onnx                   e77603ac0c23dac3227dd2d7135b3a585cbee2679048aecfa886657d3ae1b534
+#
+# Source code vendored under third_party/:
+whisper.cpp/ggml  (vendored source, version not recorded; see whisper/LICENSE)  whisper/
+#
+# Notes
+# - iOS archives: `strings` does not give a trustworthy version (1.27.0 / 1.13.4 show up
+#   but may be unrelated literals). Record the real release when they are next replaced.
+# - OpenSSL is built from source by scripts/build-openssl-android.sh (3.5 LTS); the
+#   KDAB prebuilt set was still on the end-of-life 3.1 branch.

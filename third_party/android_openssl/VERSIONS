@@ -1,0 +1,8 @@
+OpenSSL 3.5.10 (LTS, 1 Dec 2026), arm64-v8a, API 31, 16 KB page aligned.
+Built from the official tarball (SHA-256 809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03)
+with NDK 27.2.12479018 by scripts/build-openssl-android.sh, using KDAB android_openssl's
+ssl_3.patch so the libraries are named libcrypto_3.so / libssl_3.so as Qt expects.
+Licence: Apache-2.0 (see LICENSE here).
+Loaded at runtime by Qt's TLS backend via ANDROID_EXTRA_LIBS in DroidStar.pro.
+OpenSSL 3.5 is supported until April 2030; rebuild for each 3.5.x security release.
+SHA-256: see ../VERSIONS

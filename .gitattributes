@@ -1,0 +1,25 @@
+# Prebuilt third-party binaries: never diff or merge them as text.
+third_party/**/*.so    binary
+third_party/**/*.a     binary
+third_party/**/*.dll   binary
+third_party/**/*.dll.a binary
+third_party/**/*.onnx  binary
+*.ttf binary
+*.png binary
+*.ico binary
+*.icns binary
+*.keystore binary
+
+# ---------------------------------------------------------------------------
+# Git LFS (prepared, NOT active). GitHub refuses new LFS objects on a public fork,
+# and this repo is a fork of rohithzmoi/Droidstar-DMR, so LFS stays off unless the
+# repo leaves the fork network. To switch it on then, for NEW commits only:
+#   1. git lfs install   (on every clone that builds; CI checkout needs lfs: true)
+#   2. uncomment the lines below and commit .gitattributes
+#   3. git add --renormalize third_party && git commit
+# ---------------------------------------------------------------------------
+# third_party/**/*.so    filter=lfs diff=lfs merge=lfs -text
+# third_party/**/*.a     filter=lfs diff=lfs merge=lfs -text
+# third_party/**/*.dll   filter=lfs diff=lfs merge=lfs -text
+# third_party/**/*.dll.a filter=lfs diff=lfs merge=lfs -text
+# third_party/**/*.onnx  filter=lfs diff=lfs merge=lfs -text
