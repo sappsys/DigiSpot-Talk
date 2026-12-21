@@ -2,7 +2,7 @@
 
 DigiSpot Talk is a free, GPL digital voice client for amateur radio, for **Android** and **Windows**: DMR (BrandMeister, TGIF), YSF, M17, P25, NXDN, D-STAR and AllStar. You need an amateur licence. The app talks to the network the way a hotspot would.
 
-It is based on [DroidStar](https://github.com/nostar/DroidStar) by Doug McLain and on VU3LVO's [Droidstar-DMR](https://github.com/rohithzmoi/Droidstar-DMR), upstream version **0.45.07**. This project was called *DroidStar Android* until 0.45.07e, and that release is still published under the old name. DigiSpot Talk is a separate project, not an official DroidStar release.
+It is based on [DroidStar](https://github.com/nostar/DroidStar) by Doug McLain and on VU3LVO's [Droidstar-DMR](https://github.com/rohithzmoi/Droidstar-DMR), upstream version **0.45.07**. The current public release is **0.45.07f** (Android APK and Windows x64 zip), the first one called DigiSpot Talk. Up to 0.45.07e this project was called *DroidStar Android*, and those older releases keep that name. DigiSpot Talk is a separate project, not an official DroidStar release.
 
 ## Moving from DroidStar
 

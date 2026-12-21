@@ -4,11 +4,12 @@ Android letter releases of DigiSpot Talk, which was called DroidStar up to 0.45.
 
 Android and Windows share the same product letter for this line (`0.45.07a`, then `b`, and so on). A letter is assigned only when that build is updated on the public repo. A new upstream version starts again at `a`. Further public builds of the same upstream version use the next letter. The package code is the upstream number times 100, plus the letter index (`a` is 1). Shared features added on either platform are brought across to the other before the next letter ships, unless a note here marks them as platform-only.
 
-## Unreleased
+## 0.45.07f
 
-Not on the public repo yet. These notes move under the next letter when that update is published. Local builds already report **0.45.07f**, matching Windows.
+Package code 450706. Tracks upstream 0.45.07. Shared letter with Windows.
 
 - The app is now called **DigiSpot Talk**. It has a new Android package, `io.github.sappsys.digispottalk`, so it installs beside DroidStar instead of replacing it, and DroidStar will not offer it as an update. To keep your settings, export them in DroidStar (About → Settings) and restore the file here, then uninstall DroidStar. See the [README](README.md#moving-from-droidstar).
+- Signed with a new DigiSpot Talk certificate.
 - Removed the remaining iPhone, iPad and Mac code, and all donation buttons. The original authors are still credited in About.
 
 ## 0.45.07e
