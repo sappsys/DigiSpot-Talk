@@ -160,7 +160,7 @@ Effective resolveBehaviour(Capability cap, Behaviour b, bool globalToggleTx)
 std::string normaliseUuid(const std::string &uuid)
 {
     std::string u = upper(uuid);
-    // CoreBluetooth prints 16-bit UUIDs as "FFE0"; some stacks hand us the full base form.
+    // Some Bluetooth stacks print 16-bit UUIDs as "FFE0"; others hand us the full base form.
     static const std::string baseSuffix = "-0000-1000-8000-00805F9B34FB";
     if (u.size() == 36 && u.compare(8, baseSuffix.size(), baseSuffix) == 0 && u.compare(0, 4, "0000") == 0) {
         return u.substr(4, 4);
@@ -471,7 +471,7 @@ Learner::Result Learner::finish(uint64_t nowMs) const
     if (!best) {
         r.ok = false;
         if (eventCount() == 0) {
-            r.reason = "No button data received. This button may use a protocol iOS apps can't read (HID).";
+            r.reason = "No button data received. This button may use a protocol apps can't read (HID).";
         } else {
             // Surface the most useful per-channel reason.
             std::string why;

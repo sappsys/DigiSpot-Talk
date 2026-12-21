@@ -114,7 +114,6 @@ public:
     void onTxStarted(const QString &mode, const QString &myCallsign, const QString &tg);
     // Fallback identity for modes that never report a stream (IAX): the connected mode and host.
     void onConnectionContext(const QString &mode, const QString &refName);
-    void onEnteredBackground();
     // Closes any open clip and stops the worker, waiting at most timeoutMs. Safe to call twice.
     void shutdownSync(int timeoutMs = 1500);
 

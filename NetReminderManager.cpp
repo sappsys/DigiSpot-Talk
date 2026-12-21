@@ -16,7 +16,7 @@
 */
 
 #include "NetReminderManager.h"
-#include "ios_notifications.h"
+#include "platform_notifications.h"
 
 #include <QStandardPaths>
 #include <QDir>
@@ -78,8 +78,8 @@ NetReminderManager::NetReminderManager(QObject *parent)
 {
     s_netManagerInstance = this;
 
-    ios_notifications_init(handleNativeTapCallback, handleNativeDeliveredCallback);
-    ios_notifications_check_permission(handleNativePermissionCallback);
+    platform_notifications_init(handleNativeTapCallback, handleNativeDeliveredCallback);
+    platform_notifications_check_permission(handleNativePermissionCallback);
 
     loadFromDisk();
     rebuildEnrichedNets();
@@ -95,7 +95,7 @@ NetReminderManager::NetReminderManager(QObject *parent)
     if (qApp) {
         connect(qApp, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState state) {
             if (state == Qt::ApplicationActive) {
-                ios_notifications_check_permission(handleNativePermissionCallback);
+                platform_notifications_check_permission(handleNativePermissionCallback);
                 refreshExactAlarmPermission();
                 refreshCountdowns();
                 rescheduleAll();
@@ -124,12 +124,12 @@ void NetReminderManager::onPermissionResult(bool granted)
 
 void NetReminderManager::requestPermission()
 {
-    ios_notifications_request_permission(handleNativePermissionCallback);
+    platform_notifications_request_permission(handleNativePermissionCallback);
 }
 
 void NetReminderManager::refreshExactAlarmPermission()
 {
-    const bool allowed = ios_notifications_can_schedule_exact_alarms();
+    const bool allowed = platform_notifications_can_schedule_exact_alarms();
     if (allowed != m_exactAlarmsAllowed) {
         m_exactAlarmsAllowed = allowed;
         emit permissionChanged();
@@ -141,7 +141,7 @@ void NetReminderManager::refreshExactAlarmPermission()
 
 void NetReminderManager::openExactAlarmSettings()
 {
-    ios_notifications_open_exact_alarm_settings();
+    platform_notifications_open_exact_alarm_settings();
 }
 
 int NetReminderManager::activeNetsCount() const
@@ -708,5 +708,5 @@ void NetReminderManager::rescheduleAll()
         candidates.resize(60U);
     }
 
-    ios_notifications_replace_scheduled_alerts(candidates);
+    platform_notifications_replace_scheduled_alerts(candidates);
 }

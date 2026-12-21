@@ -317,9 +317,7 @@ void NXDN::transmit()
 	}
 
 	if(m_hwtx){
-#if !defined(Q_OS_IOS)
 		m_ambedev->encode(pcm);
-#endif
 	}
 	else{
 		if(m_modeinfo.sw_vocoder_loaded){
@@ -677,7 +675,6 @@ void NXDN::encode_crc6(uint8_t *d, uint8_t len)
 
 void NXDN::get_ambe()
 {
-#if !defined(Q_OS_IOS)
 	uint8_t ambe[7];
 
 	if(m_ambedev->get_ambe(ambe)){
@@ -685,7 +682,6 @@ void NXDN::get_ambe()
 			m_txcodecq.append(ambe[i]);
 		}
 	}
-#endif
 }
 
 void NXDN::process_rx_data()
@@ -708,14 +704,12 @@ void NXDN::process_rx_data()
 			ambe[i] = m_rxcodecq.dequeue();
 		}
 		if(m_hwrx){
-#if !defined(Q_OS_IOS)
 			m_ambedev->decode(ambe);
 
 			if(m_ambedev->get_audio(pcm)){
 				m_audio->write(pcm, 160);
 				emit update_output_level(m_audio->level());
 			}
-#endif
 		}
 		else{
 			if(m_modeinfo.sw_vocoder_loaded){

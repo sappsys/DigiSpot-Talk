@@ -1,11 +1,6 @@
-.DS_Store
-
 # Build output
 build/
 build_*/
-*.xcodeproj/
-xcuserdata/
-DerivedData/
 moc_*.cpp
 qrc_*.cpp
 *.o

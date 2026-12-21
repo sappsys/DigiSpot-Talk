@@ -19,29 +19,8 @@
 #include "third_party/whisper/whisper.h"
 #include "mode.h"
 
-#if defined(Q_OS_DARWIN)
-#include <TargetConditionals.h>
-#include <pthread.h>
-#include <pthread/qos.h>
-#include <sys/types.h>
-#include <sys/sysctl.h>
-#endif
 
-#if defined(Q_OS_IOS) && !defined(Q_OS_IOS_APP_EXTENSION)
-#include "AudioSessionManager.h"
-#include "ios_speech_recognizer.h"
-#include "third_party/sherpa-onnx/include/sherpa-onnx/c-api/c-api.h"
-#include <QGuiApplication>
-#define DS_HAS_APPLE_SPEECH 1
-#define DS_HAS_SHERPA_ONNX 1
-#elif defined(Q_OS_IOS)
-#include "AudioSessionManager.h"
-#define DS_HAS_APPLE_SPEECH 0
 #define DS_HAS_SHERPA_ONNX 0
-#else
-#define DS_HAS_APPLE_SPEECH 0
-#define DS_HAS_SHERPA_ONNX 0
-#endif
 
 #include <QStandardPaths>
 #include <QCryptographicHash>
@@ -67,7 +46,6 @@ static TranscriptionEngine *s_instance = nullptr;
 namespace {
 
 constexpr int kAutoClearDelayMs = 4000;
-constexpr qint64 kAppleFinalGraceMs = 1500;
 constexpr qint64 kTurnSilenceTimeoutMs = 700;
 constexpr size_t kLiveStepSamples = 4800;              // 300 ms of new 16 kHz audio between live passes
 constexpr size_t kWhisperMinLiveSamples = 9600;        // 0.6 s before first live pass
@@ -514,127 +492,6 @@ QString capitalized(const QString &s)
     return s.isEmpty() ? s : (s.left(1).toUpper() + s.mid(1));
 }
 
-struct DeviceHardwareProfile {
-    QString machineId;
-    QString marketingName;
-    int iphoneMajor { 0 };
-    int iphoneMinor { 0 };
-    uint64_t ramBytes { 0 };
-    bool isLegacyOrA13 { false }; // iPhone 11 series (iPhone12,*) & older (A13 and below, <=4GB RAM, no Metal GPU Family 7)
-    bool is4GbMidTier { false };  // 4 GB A14 devices (iPhone 12 / 12 mini)
-};
-
-DeviceHardwareProfile queryDeviceHardwareProfile()
-{
-    DeviceHardwareProfile prof;
-
-    QString machine = qEnvironmentVariable("DROIDSTAR_TEST_DEVICE_ID").trimmed();
-#if defined(Q_OS_DARWIN)
-    if (machine.isEmpty()) {
-        machine = qEnvironmentVariable("SIMULATOR_MODEL_IDENTIFIER").trimmed();
-    }
-    if (machine.isEmpty()) {
-        char buf[128] = {0};
-        size_t len = sizeof(buf) - 1;
-        if (sysctlbyname("hw.machine", buf, &len, nullptr, 0) == 0 && buf[0] != '\0') {
-            machine = QString::fromUtf8(buf).trimmed();
-        }
-    }
-#if !defined(TARGET_OS_SIMULATOR) || !TARGET_OS_SIMULATOR
-    {
-        uint64_t mem = 0;
-        size_t memLen = sizeof(mem);
-        if (sysctlbyname("hw.memsize", &mem, &memLen, nullptr, 0) == 0) {
-            prof.ramBytes = mem;
-        }
-    }
-#endif
-#endif
-
-    prof.machineId = machine;
-
-    static const QHash<QString, QString> kIphoneNames = {
-        { QStringLiteral("iPhone10,3"), QStringLiteral("iPhone X") },
-        { QStringLiteral("iPhone10,6"), QStringLiteral("iPhone X") },
-        { QStringLiteral("iPhone11,2"), QStringLiteral("iPhone XS") },
-        { QStringLiteral("iPhone11,4"), QStringLiteral("iPhone XS Max") },
-        { QStringLiteral("iPhone11,6"), QStringLiteral("iPhone XS Max") },
-        { QStringLiteral("iPhone11,8"), QStringLiteral("iPhone XR") },
-        { QStringLiteral("iPhone12,1"), QStringLiteral("iPhone 11") },
-        { QStringLiteral("iPhone12,3"), QStringLiteral("iPhone 11 Pro") },
-        { QStringLiteral("iPhone12,5"), QStringLiteral("iPhone 11 Pro Max") },
-        { QStringLiteral("iPhone12,8"), QStringLiteral("iPhone SE (2nd gen)") },
-        { QStringLiteral("iPhone13,1"), QStringLiteral("iPhone 12 mini") },
-        { QStringLiteral("iPhone13,2"), QStringLiteral("iPhone 12") },
-        { QStringLiteral("iPhone13,3"), QStringLiteral("iPhone 12 Pro") },
-        { QStringLiteral("iPhone13,4"), QStringLiteral("iPhone 12 Pro Max") },
-        { QStringLiteral("iPhone14,4"), QStringLiteral("iPhone 13 mini") },
-        { QStringLiteral("iPhone14,5"), QStringLiteral("iPhone 13") },
-        { QStringLiteral("iPhone14,2"), QStringLiteral("iPhone 13 Pro") },
-        { QStringLiteral("iPhone14,3"), QStringLiteral("iPhone 13 Pro Max") },
-        { QStringLiteral("iPhone14,6"), QStringLiteral("iPhone SE (3rd gen)") },
-        { QStringLiteral("iPhone14,7"), QStringLiteral("iPhone 14") },
-        { QStringLiteral("iPhone14,8"), QStringLiteral("iPhone 14 Plus") },
-        { QStringLiteral("iPhone15,2"), QStringLiteral("iPhone 14 Pro") },
-        { QStringLiteral("iPhone15,3"), QStringLiteral("iPhone 14 Pro Max") },
-        { QStringLiteral("iPhone15,4"), QStringLiteral("iPhone 15") },
-        { QStringLiteral("iPhone15,5"), QStringLiteral("iPhone 15 Plus") },
-        { QStringLiteral("iPhone16,1"), QStringLiteral("iPhone 15 Pro") },
-        { QStringLiteral("iPhone16,2"), QStringLiteral("iPhone 15 Pro Max") },
-        { QStringLiteral("iPhone17,1"), QStringLiteral("iPhone 16 Pro") },
-        { QStringLiteral("iPhone17,2"), QStringLiteral("iPhone 16 Pro Max") },
-        { QStringLiteral("iPhone17,3"), QStringLiteral("iPhone 16") },
-        { QStringLiteral("iPhone17,4"), QStringLiteral("iPhone 16 Plus") },
-        { QStringLiteral("iPhone17,5"), QStringLiteral("iPhone 16e") }
-    };
-
-    if (machine.startsWith(QStringLiteral("iPhone"))) {
-        const QString nums = machine.mid(6);
-        const QStringList parts = nums.split(QLatin1Char(','));
-        if (!parts.isEmpty()) {
-            prof.iphoneMajor = parts[0].toInt();
-        }
-        if (parts.size() > 1) {
-            prof.iphoneMinor = parts[1].toInt();
-        }
-    }
-
-    if (kIphoneNames.contains(machine)) {
-        prof.marketingName = kIphoneNames.value(machine);
-    } else {
-        const QString simName = qEnvironmentVariable("SIMULATOR_DEVICE_NAME").trimmed();
-        if (!simName.isEmpty()) {
-            prof.marketingName = simName;
-        } else if (!machine.isEmpty()) {
-            prof.marketingName = machine;
-        } else {
-            prof.marketingName = QStringLiteral("this iPhone");
-        }
-    }
-
-    if (prof.iphoneMajor > 0 && prof.iphoneMajor <= 12) {
-        // iPhone 11 / 11 Pro / 11 Pro Max / SE 2 (iPhone12,*) and older (A13 Bionic & earlier)
-        prof.isLegacyOrA13 = true;
-    } else if (prof.iphoneMajor == 13 && (prof.iphoneMinor == 1 || prof.iphoneMinor == 2)) {
-        // iPhone 12 mini / iPhone 12 (4 GB RAM, A14)
-        prof.is4GbMidTier = true;
-    } else if (prof.ramBytes > 0 && prof.ramBytes < 3600000000ULL) {
-        prof.isLegacyOrA13 = true;
-    } else if (prof.ramBytes > 0 && prof.ramBytes < 4300000000ULL) {
-        // Any 4 GB device, including iPhone 13 / 13 mini / SE 3 and 4 GB iPads: Turbo and Parakeet
-        // exceed the per-process memory limit there.
-        prof.is4GbMidTier = true;
-    }
-
-    return prof;
-}
-
-const DeviceHardwareProfile &cachedDeviceHardwareProfile()
-{
-    static const DeviceHardwareProfile s_profile = queryDeviceHardwareProfile();
-    return s_profile;
-}
-
 // AMBE+2 smears the 1.5-3.4 kHz consonant band, so ASR input gets a 100 Hz high-pass, a +6 dB presence
 // peak at 2.2 kHz and a 4-tap Catmull-Rom 8 -> 16 kHz upsampler (linear interpolation loses ~3 dB at 3 kHz).
 class DmrSpeechEnhancer
@@ -746,45 +603,6 @@ private:
     float m_h2 { 0.0f };
 };
 
-#if DS_HAS_APPLE_SPEECH
-void appleSpeechResultTrampoline(int sessionId, const char *text, bool isFinal)
-{
-    TranscriptionEngine *te = TranscriptionEngine::instance();
-    if (!te) {
-        return;
-    }
-    const QString raw = text ? QString::fromUtf8(text) : QString();
-    // Run regex/phonetic normalization on the background speech queue so the UI main thread stays free
-    const QString norm = TranscriptionEngine::normalizeHamTranscript(raw);
-    QMetaObject::invokeMethod(te, [te, sessionId, norm, isFinal]() {
-        te->onAppleSpeechPartialResult(sessionId, norm, isFinal);
-    }, Qt::QueuedConnection);
-}
-
-void appleSpeechStatusTrampoline(bool authorized, bool available, const char *statusMsg)
-{
-    TranscriptionEngine *te = TranscriptionEngine::instance();
-    if (!te) {
-        return;
-    }
-    const QString msg = statusMsg ? QString::fromUtf8(statusMsg) : QString();
-    QMetaObject::invokeMethod(te, [te, authorized, available, msg]() {
-        te->onAppleSpeechStatusChanged(authorized, available, msg);
-    }, Qt::QueuedConnection);
-}
-
-void appleSpeechErrorTrampoline(int sessionId, const char *reason)
-{
-    TranscriptionEngine *te = TranscriptionEngine::instance();
-    if (!te) {
-        return;
-    }
-    const QString msg = reason ? QString::fromUtf8(reason) : QString();
-    QMetaObject::invokeMethod(te, [te, sessionId, msg]() {
-        te->onAppleSpeechSessionFailed(sessionId, msg);
-    }, Qt::QueuedConnection);
-}
-#endif
 
 } // namespace
 
@@ -819,24 +637,8 @@ TranscriptionEngine::TranscriptionEngine(QObject *parent)
         }
     });
 
-    ensureMetalShaderExtracted();
     loadSettings();
 
-#if DS_HAS_APPLE_SPEECH
-    ios_speech_init(&appleSpeechResultTrampoline, &appleSpeechStatusTrampoline, &appleSpeechErrorTrampoline);
-    m_appleSpeechAuthorized.store(ios_speech_is_authorized(), std::memory_order_relaxed);
-
-    // Picks up Speech Recognition access granted or revoked in iOS Settings while the app was away
-    connect(qGuiApp, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState state) {
-        if (state != Qt::ApplicationActive) {
-            return;
-        }
-        const bool authorized = ios_speech_is_authorized();
-        if (authorized != m_appleSpeechAuthorized.load(std::memory_order_relaxed)) {
-            onAppleSpeechStatusChanged(authorized, authorized, QString());
-        }
-    });
-#endif
 
     refreshIdleStatusText();
 
@@ -847,7 +649,6 @@ TranscriptionEngine::TranscriptionEngine(QObject *parent)
     m_workerThread->start();
 
     if (m_enabled.load(std::memory_order_relaxed)) {
-        // Deferred so a first-run Speech Recognition prompt appears over the running UI instead of the splash
         QTimer::singleShot(600, this, [this]() {
             activateSelectedEngine();
         });
@@ -874,9 +675,6 @@ TranscriptionEngine::~TranscriptionEngine()
         delete m_workerThread;
         m_workerThread = nullptr;
     }
-#if DS_HAS_APPLE_SPEECH
-    ios_speech_cancel_turn();
-#endif
     unloadModel();
     unloadParakeet();
 }
@@ -886,7 +684,7 @@ void TranscriptionEngine::loadSettings()
     QSettings settings(QSettings::IniFormat, QSettings::UserScope, QStringLiteral("dudetronics"), QStringLiteral("droidstar"));
     settings.sync();
 
-    const QString savedEngine = settings.value(QStringLiteral("TRANSCRIPTION_ENGINE"), QStringLiteral("apple")).toString().trimmed().toLower();
+    const QString savedEngine = settings.value(QStringLiteral("TRANSCRIPTION_ENGINE"), QStringLiteral("whisper")).toString().trimmed().toLower();
     const QString savedLang = settings.value(QStringLiteral("TRANSCRIPTION_LANGUAGE"), QStringLiteral("auto")).toString().trimmed().toLower();
     const QString savedModel = settings.value(QStringLiteral("TRANSCRIPTION_MODEL"), QStringLiteral("base")).toString();
     const QString savedEnabledStr = settings.value(QStringLiteral("TRANSCRIPTION_ENABLED"), QStringLiteral("false")).toString().trimmed().toLower();
@@ -896,20 +694,13 @@ void TranscriptionEngine::loadSettings()
 
     {
         QMutexLocker lock(&m_stateMutex);
-        if (savedEngine == QStringLiteral("parakeet") && isParakeetSupported() &&
-            isModelSupportedOnDevice(QStringLiteral("parakeet"))) {
+        if (savedEngine == QStringLiteral("parakeet") && isParakeetSupported()) {
             m_engineType = QStringLiteral("parakeet");
-        } else if (savedEngine == QStringLiteral("whisper") || !isAppleSpeechSupported()) {
-            m_engineType = QStringLiteral("whisper");
         } else {
-            m_engineType = QStringLiteral("apple");
+            m_engineType = QStringLiteral("whisper");
         }
         m_language = savedLang.isEmpty() ? QStringLiteral("auto") : savedLang;
-        QString tier = normalizeModelTier(savedModel);
-        if (!isModelSupportedOnDevice(tier)) {
-            tier = QStringLiteral("base");
-        }
-        m_modelType = tier;
+        m_modelType = normalizeModelTier(savedModel);
     }
     m_enabled.store(savedEnabled, std::memory_order_relaxed);
     m_logTranscripts.store(savedLog, std::memory_order_relaxed);
@@ -959,68 +750,14 @@ void TranscriptionEngine::wakeWorker()
     m_wakeCond.wakeOne();
 }
 
-bool TranscriptionEngine::isAppleSpeechSupported() const
-{
-    return DS_HAS_APPLE_SPEECH != 0;
-}
-
 bool TranscriptionEngine::isParakeetSupported() const
 {
     return DS_HAS_SHERPA_ONNX != 0;
 }
 
-QString TranscriptionEngine::deviceModelName() const
-{
-    return cachedDeviceHardwareProfile().marketingName;
-}
-
-bool TranscriptionEngine::isModelSupportedOnDevice(const QString &modelOrEngine) const
-{
-    return modelUnsupportedReason(modelOrEngine).isEmpty();
-}
-
-QString TranscriptionEngine::modelUnsupportedReason(const QString &modelOrEngine) const
-{
-    const QString key = modelOrEngine.trimmed().toLower();
-    if (key.isEmpty() || key == QStringLiteral("apple") || key == QStringLiteral("whisper") ||
-        key == QStringLiteral("tiny") || key == QStringLiteral("base")) {
-        return QString();
-    }
-
-    const DeviceHardwareProfile &prof = cachedDeviceHardwareProfile();
-    if (prof.isLegacyOrA13) {
-        if (key == QStringLiteral("parakeet")) {
-            return QStringLiteral("Parakeet v3 (~640 MB) requires ~1.1 GB RAM and an A14+ chip. Disabled on %1 to prevent app crashes. Use Apple Neural, Tiny, or Base.")
-                   .arg(prof.marketingName);
-        }
-        if (key == QStringLiteral("turbo")) {
-            return QStringLiteral("Whisper Turbo (~547 MB) requires ~1 GB RAM and an A14+ Metal GPU. Disabled on %1 to prevent app crashes. Use Apple Neural, Tiny, or Base.")
-                   .arg(prof.marketingName);
-        }
-        if (key == QStringLiteral("small")) {
-            return QStringLiteral("Whisper Small (~181 MB) requires an A14+ Metal GPU (iPhone 12+). Disabled on %1 to prevent memory and CPU overload. Use Apple Neural, Tiny, or Base.")
-                   .arg(prof.marketingName);
-        }
-    } else if (prof.is4GbMidTier) {
-        if (key == QStringLiteral("parakeet")) {
-            return QStringLiteral("Parakeet v3 (~640 MB) requires ~1.1 GB free RAM. Disabled on %1 (4 GB RAM) to prevent iOS memory crashes. Use Apple Neural or Whisper Tiny/Base/Small.")
-                   .arg(prof.marketingName);
-        }
-        if (key == QStringLiteral("turbo")) {
-            return QStringLiteral("Whisper Turbo (~547 MB) requires ~1 GB free RAM. Disabled on %1 (4 GB RAM) to prevent iOS memory crashes. Use Apple Neural or Whisper Tiny/Base/Small.")
-                   .arg(prof.marketingName);
-        }
-    }
-
-    return QString();
-}
-
 QString TranscriptionEngine::selectedModelKey() const
 {
     const QString curEngine = engineType();
-    if (curEngine == QStringLiteral("apple")) {
-        return QString();
-    }
     if (curEngine == QStringLiteral("parakeet")) {
         return QStringLiteral("parakeet");
     }
@@ -1030,25 +767,11 @@ QString TranscriptionEngine::selectedModelKey() const
 void TranscriptionEngine::activateSelectedEngine()
 {
     const QString curEngine = engineType();
-    if (curEngine == QStringLiteral("apple")) {
-        // Switching to Apple Neural unloads Whisper/Parakeet from RAM, while any background downloads continue undisturbed
-        if (isEnabled()) {
-            m_appleStartFailed.store(false, std::memory_order_relaxed);
-#if DS_HAS_APPLE_SPEECH
-            ios_speech_request_permission();
-#endif
-        }
-    } else if (curEngine == QStringLiteral("parakeet")) {
-#if DS_HAS_APPLE_SPEECH
-        ios_speech_cancel_turn();
-#endif
+    if (curEngine == QStringLiteral("parakeet")) {
         if (isEnabled() && !isParakeetDownloaded()) {
             downloadModel(QStringLiteral("parakeet"));
         }
     } else if (isEnabled()) {
-#if DS_HAS_APPLE_SPEECH
-        ios_speech_cancel_turn();
-#endif
         if (!isModelDownloaded(modelType())) {
             downloadModel(modelType());
         }
@@ -1103,31 +826,6 @@ void TranscriptionEngine::refreshIdleStatusText()
     const QString tier = modelType();
     const bool whisperLoaded = m_whisperLoaded.load(std::memory_order_relaxed);
     const bool parakeetLoaded = m_parakeetLoaded.load(std::memory_order_relaxed);
-
-    if (curEngine == QStringLiteral("apple")) {
-        if (!enabled) {
-            updateStatusText(QStringLiteral("Off • Apple Neural (Whisper Disabled)") + bgSuffix);
-        } else if (m_appleSpeechAuthorized.load(std::memory_order_relaxed)) {
-            if (m_appleStartFailed.load(std::memory_order_relaxed)) {
-                QString reason;
-                {
-                    QMutexLocker lock(&m_stateMutex);
-                    reason = m_appleFailureReason;
-                }
-                const QString head = reason.isEmpty()
-                                     ? QStringLiteral("Apple speech unavailable")
-                                     : QStringLiteral("Apple speech unavailable (%1)").arg(reason);
-                updateStatusText(head + bgSuffix);
-            } else {
-                updateStatusText(QStringLiteral("Live • Apple Neural Engine") + bgSuffix);
-            }
-        } else if (m_appleSpeechDenied.load(std::memory_order_relaxed)) {
-            updateStatusText(QStringLiteral("Speech access denied • Allow in iOS Settings") + bgSuffix);
-        } else {
-            updateStatusText(QStringLiteral("Waiting for Speech Recognition permission…") + bgSuffix);
-        }
-        return;
-    }
 
     if (curEngine == QStringLiteral("parakeet")) {
         const bool downloaded = parakeetLoaded || isParakeetDownloaded();
@@ -1263,30 +961,6 @@ QString TranscriptionEngine::resolveLoadableModelPath(const QString &type) const
     return QString();
 }
 
-void TranscriptionEngine::ensureMetalShaderExtracted() const
-{
-    const QString modelsDir = modelsDirectoryPath();
-    const QString dstShader = modelsDir + QStringLiteral("/ggml-metal.metal");
-    QFile qrcShader(QStringLiteral(":/DroidStar/third_party/whisper/ggml-metal.metal"));
-    if (qrcShader.exists()) {
-        QFileInfo dstInfo(dstShader);
-        if (!dstInfo.exists() || dstInfo.size() != qrcShader.size()) {
-            if (QFile::exists(dstShader)) {
-                QFile::remove(dstShader);
-            }
-            if (qrcShader.open(QIODevice::ReadOnly)) {
-                QFile out(dstShader);
-                if (out.open(QIODevice::WriteOnly)) {
-                    out.write(qrcShader.readAll());
-                    out.close();
-                }
-                qrcShader.close();
-            }
-        }
-        qputenv("GGML_METAL_PATH_RESOURCES", modelsDir.toUtf8());
-    }
-}
-
 bool TranscriptionEngine::isModelDownloaded(const QString &type) const
 {
     return !resolveLoadableModelPath(type).isEmpty();
@@ -1295,9 +969,6 @@ bool TranscriptionEngine::isModelDownloaded(const QString &type) const
 bool TranscriptionEngine::isModelReady() const
 {
     const QString curEngine = engineType();
-    if (curEngine == QStringLiteral("apple")) {
-        return m_appleSpeechAuthorized.load(std::memory_order_relaxed);
-    }
     if (curEngine == QStringLiteral("parakeet")) {
         return m_parakeetLoaded.load(std::memory_order_relaxed) || isParakeetDownloaded();
     }
@@ -1343,17 +1014,11 @@ QString TranscriptionEngine::engineType() const
 void TranscriptionEngine::setEngineType(const QString &engine)
 {
     const QString req = engine.trimmed().toLower();
-    if (req == QStringLiteral("parakeet") && !isModelSupportedOnDevice(QStringLiteral("parakeet"))) {
-        emit modelDownloadError(modelUnsupportedReason(QStringLiteral("parakeet")));
-        return;
-    }
     QString norm;
     if (req == QStringLiteral("parakeet") && isParakeetSupported()) {
         norm = QStringLiteral("parakeet");
-    } else if (req == QStringLiteral("whisper") || !isAppleSpeechSupported()) {
-        norm = QStringLiteral("whisper");
     } else {
-        norm = QStringLiteral("apple");
+        norm = QStringLiteral("whisper");
     }
     {
         QMutexLocker lock(&m_stateMutex);
@@ -1398,10 +1063,6 @@ QString TranscriptionEngine::modelType() const
 void TranscriptionEngine::setModelType(const QString &type)
 {
     const QString norm = normalizeModelTier(type);
-    if (!isModelSupportedOnDevice(norm)) {
-        emit modelDownloadError(modelUnsupportedReason(norm));
-        return;
-    }
     {
         QMutexLocker lock(&m_stateMutex);
         if (m_modelType == norm) {
@@ -1582,10 +1243,6 @@ void TranscriptionEngine::downloadModel(const QString &type)
     const QString key = wantParakeet ? QStringLiteral("parakeet")
                                      : normalizeModelTier(req.isEmpty() ? modelType() : req);
 
-    if (!isModelSupportedOnDevice(key)) {
-        emit modelDownloadError(modelUnsupportedReason(key));
-        return;
-    }
 
     // If this model is already downloading, keep it running without resetting
     if (m_downloadJobs.contains(key)) {
@@ -2139,18 +1796,7 @@ bool TranscriptionEngine::whisperGpuAllowed() const
     if (m_gpuBroken) {
         return false;
     }
-#if defined(Q_OS_IOS) && TARGET_OS_SIMULATOR
-    // The Simulator's Metal device cannot run the ggml kernels
     return false;
-#elif defined(Q_OS_IOS)
-    // iOS rejects GPU command buffers from backgrounded apps, and ggml falls back to CPU on GPUs
-    // below family Apple7 while still reporting use_gpu, which breaks the CPU-cost guards.
-    return !isAppInBackground() && ios_metal_supports_family7();
-#elif defined(Q_OS_MACOS)
-    return true;
-#else
-    return false;
-#endif
 }
 
 bool TranscriptionEngine::ensureModelLoaded(const QString &modelPath, bool useGpu)
@@ -2309,11 +1955,7 @@ bool TranscriptionEngine::ensureParakeetLoaded()
     cfg.model_config.tokens = tokUtf8.constData();
     cfg.model_config.model_type = "nemo_transducer";
     cfg.model_config.provider = "cpu";
-#if defined(Q_OS_IOS) && (!defined(TARGET_OS_SIMULATOR) || !TARGET_OS_SIMULATOR)
-    cfg.model_config.num_threads = std::clamp(QThread::idealThreadCount() / 2, 2, 4);
-#else
     cfg.model_config.num_threads = std::clamp(QThread::idealThreadCount() / 2, 2, 6);
-#endif
     cfg.decoding_method = "greedy_search";
 
     m_parakeetCtx = SherpaOnnxCreateOfflineRecognizer(&cfg);
@@ -3728,7 +3370,7 @@ static QString normalizeHamTranscriptUnlocked(const QString &raw)
 
     // ─────────────────────────────────────────────────────────────────────────
     // TECHNICAL, HAM BRAND, TRANSCEIVER, ANTENNA, MODE & Q-CODE VOCABULARY
-    // Runs across ALL models (Apple Neural, Parakeet TDT v3, and Whisper AI)
+    // Runs across ALL models (Parakeet TDT v3 and Whisper AI)
     // ─────────────────────────────────────────────────────────────────────────
     static const std::vector<RegexReplacement> techVocabRules = {
         // 1. Transceiver & Radio Brands
@@ -3888,7 +3530,7 @@ static QString normalizeHamTranscriptUnlocked(const QString &raw)
 
 QString TranscriptionEngine::normalizeHamTranscript(const QString &raw)
 {
-    // The parser's static regex/hash tables are shared by the Whisper worker and the main thread (Apple partials)
+    // The parser's static regex/hash tables are shared by the worker and the main thread
     static QMutex normalizeMutex;
     QMutexLocker lock(&normalizeMutex);
     return normalizeHamTranscriptUnlocked(raw);
@@ -3931,11 +3573,7 @@ QString TranscriptionEngine::runWhisperInference(const float *samples16k, size_t
     wparams.single_segment   = true;
     wparams.suppress_blank   = true;
     wparams.suppress_non_speech_tokens = true;
-#if defined(Q_OS_IOS) && (!defined(TARGET_OS_SIMULATOR) || !TARGET_OS_SIMULATOR)
-    wparams.n_threads        = std::clamp(QThread::idealThreadCount() / 2, 2, 4);
-#else
     wparams.n_threads        = std::clamp(QThread::idealThreadCount() / 2, 2, 8);
-#endif
 
     const int audioFrames = static_cast<int>(inputCount / 320);
     const int audioSeconds = static_cast<int>(sampleCount / 16000);
@@ -3977,13 +3615,6 @@ QString TranscriptionEngine::runWhisperInference(const float *samples16k, size_t
             ctx->aborted = true;
             return true;
         }
-#if defined(Q_OS_IOS)
-        // Submitting Metal work from the background gets the process killed by iOS.
-        if (te->m_whisperUsingGpu && isAppInBackground()) {
-            ctx->aborted = true;
-            return true;
-        }
-#endif
         // Live passes yield immediately if a new handle interrupted, or if the over ended while >=300ms of
         // un-drained audio is still waiting in the ring buffer (otherwise let this pass finish and avoid a re-encode).
         if (!ctx->finalPass) {
@@ -4152,108 +3783,10 @@ void TranscriptionEngine::publishFinalTurn(int turnId, uint32_t srcId, const QSt
     }, Qt::QueuedConnection);
 }
 
-void TranscriptionEngine::finalizeAppleTurn(int sessionId)
-{
-    AppleTurnRecord rec;
-    {
-        QMutexLocker lock(&m_stateMutex);
-        auto it = m_appleTurns.find(sessionId);
-        if (it == m_appleTurns.end()) {
-            return;
-        }
-        rec = it.value();
-        m_appleTurns.erase(it);
-    }
-    qInfo().noquote() << "[Transcription] turn" << rec.uiTurnId << rec.callsign << "final (Apple):"
-                      << (rec.lastText.isEmpty() ? QStringLiteral("<no speech recognized>") : rec.lastText);
-    publishFinalTurn(rec.uiTurnId, rec.srcId, rec.callsign, rec.lastText);
-}
-
-void TranscriptionEngine::finalizeAppleTurns(bool onlyExpired)
-{
-    QList<int> due;
-    {
-        QMutexLocker lock(&m_stateMutex);
-        if (m_appleTurns.isEmpty()) {
-            return;
-        }
-        const qint64 now = monotonicMs();
-        for (auto it = m_appleTurns.cbegin(); it != m_appleTurns.cend(); ++it) {
-            if (!onlyExpired || (it->ended && it->deadlineMs <= now)) {
-                due.append(it.key());
-            }
-        }
-    }
-    for (int sessionId : due) {
-        finalizeAppleTurn(sessionId);
-    }
-}
-
-void TranscriptionEngine::onAppleSpeechPartialResult(int sessionId, const QString &norm, bool isFinal)
-{
-    bool uiChanged = false;
-    bool finalizeNow = false;
-    {
-        QMutexLocker lock(&m_stateMutex);
-        auto it = m_appleTurns.find(sessionId);
-        if (it == m_appleTurns.end()) {
-            return;
-        }
-        if (!norm.isEmpty()) {
-            const QString snapped = snapToKnownCallsigns(norm, knownCallsignsLocked(it->callsign));
-            it->lastText = snapped;
-            if (m_currentTurnId.load(std::memory_order_relaxed) == it->uiTurnId && m_currentTranscript != snapped) {
-                m_currentTranscript = snapped;
-                uiChanged = true;
-            }
-        }
-        finalizeNow = isFinal && it->ended;
-    }
-    if (uiChanged) {
-        emit transcriptChanged();
-    }
-    if (finalizeNow) {
-        finalizeAppleTurn(sessionId);
-    }
-}
-
-void TranscriptionEngine::onAppleSpeechStatusChanged(bool authorized, bool available, const QString &statusMsg)
-{
-    Q_UNUSED(available);
-    Q_UNUSED(statusMsg);
-    m_appleSpeechAuthorized.store(authorized, std::memory_order_relaxed);
-    m_appleSpeechDenied.store(!authorized, std::memory_order_relaxed);
-    m_reloadModelPending.store(true, std::memory_order_release);
-    wakeWorker();
-    refreshIdleStatusText();
-    emit modelStateChanged();
-}
-
-void TranscriptionEngine::onAppleSpeechSessionFailed(int sessionId, const QString &reason)
-{
-    qWarning().noquote() << "[Transcription] Apple Speech cannot transcribe:" << reason;
-    {
-        QMutexLocker lock(&m_stateMutex);
-        m_appleFailureReason = reason;
-    }
-    m_appleFailedAtMs.store(monotonicMs(), std::memory_order_relaxed);
-    m_appleStartFailed.store(true, std::memory_order_release);
-    m_appleFailedSession.store(sessionId, std::memory_order_release);
-    // Loads Whisper (if downloaded) so the rest of this over and later overs still get captions
-    m_reloadModelPending.store(true, std::memory_order_release);
-    wakeWorker();
-    refreshIdleStatusText();
-    emit modelStateChanged();
-}
-
 void TranscriptionEngine::workerLoop()
 {
-#if defined(Q_OS_DARWIN)
-    // UTILITY QoS confined Whisper to the efficiency cores (4-6x slower per pass)
-    pthread_set_qos_class_self_np(QOS_CLASS_USER_INITIATED, 0);
-#endif
 
-    enum class TurnEngine { None, Apple, Parakeet, Whisper };
+    enum class TurnEngine { None, Parakeet, Whisper };
 
     DmrSpeechEnhancer enhancer;
     std::vector<float> chunk16k;
@@ -4280,10 +3813,6 @@ void TranscriptionEngine::workerLoop()
     int lastEndedUiId = -1;
     QString turnCallsign;
     uint32_t turnSrcId = 0;
-    int appleSessionId = 0;
-#if DS_HAS_APPLE_SPEECH
-    int appleSessionCounter = 0;
-#endif
 
     QElapsedTimer lastAudioTimer;
     lastAudioTimer.start();
@@ -4368,13 +3897,8 @@ void TranscriptionEngine::workerLoop()
                 turnEngine = TurnEngine::Whisper;
             }
         }
-#if DS_HAS_APPLE_SPEECH
-        if (turnEngine == TurnEngine::Apple) {
-            ios_speech_append_samples_16k(chunk16k.data(), chunk16k.size());
-        }
-#endif
         window16k.insert(window16k.end(), chunk16k.begin(), chunk16k.end());
-        if (turnEngine != TurnEngine::Apple && !overAudioTruncated) {
+        if (!overAudioTruncated) {
             if (overAudio16k.size() + chunk16k.size() <= kMaxOverAudioSamples) {
                 overAudio16k.insert(overAudio16k.end(), chunk16k.begin(), chunk16k.end());
             } else {
@@ -4490,55 +4014,11 @@ void TranscriptionEngine::workerLoop()
         turnCallsign = call;
         turnSrcId = src;
         turnEngine = TurnEngine::None;
-        appleSessionId = 0;
         lastAudioTimer.restart();
         turnTimer.restart();
         m_lastSamplePushMs.store(monotonicMs(), std::memory_order_relaxed);
         refreshTurnContext();
 
-        if (engineType() == QStringLiteral("apple")) {
-#if DS_HAS_APPLE_SPEECH
-            if (m_appleSpeechAuthorized.load(std::memory_order_relaxed)) {
-                // The bridge serves one recognition task at a time; overs still awaiting Apple's final result publish now
-                finalizeAppleTurns(false);
-                const int sessionId = ++appleSessionCounter;
-                QString lang;
-                QString userCall;
-                {
-                    QMutexLocker lock(&m_stateMutex);
-                    AppleTurnRecord rec;
-                    rec.uiTurnId = uiId;
-                    rec.srcId = src;
-                    rec.callsign = call;
-                    m_appleTurns.insert(sessionId, rec);
-                    lang = m_language;
-                    userCall = m_userCallsign;
-                }
-                const QByteArray langUtf8 = lang.toUtf8();
-                const QByteArray callUtf8 = call.toUtf8();
-                const QByteArray userUtf8 = userCall.toUtf8();
-                if (ios_speech_start_turn(sessionId, langUtf8.constData(), callUtf8.constData(), userUtf8.constData())) {
-                    appleSessionId = sessionId;
-                    turnEngine = TurnEngine::Apple;
-                    if (m_appleStartFailed.exchange(false, std::memory_order_acq_rel)) {
-                        refreshIdleStatusText();
-                    }
-                    qInfo().noquote() << "[Transcription] turn" << uiId << call << "-> Apple Speech";
-                    return;
-                }
-                {
-                    QMutexLocker lock(&m_stateMutex);
-                    m_appleTurns.remove(sessionId);
-                }
-                m_appleFailedAtMs.store(monotonicMs(), std::memory_order_relaxed);
-                if (!m_appleStartFailed.exchange(true, std::memory_order_acq_rel)) {
-                    refreshIdleStatusText();
-                }
-            }
-#endif
-            qInfo().noquote() << "[Transcription] turn" << uiId << call << "-> Apple Speech not ready (Whisper disabled)";
-            return;
-        }
         if (engineType() == QStringLiteral("parakeet")) {
             if (m_parakeetLoaded.load(std::memory_order_relaxed)) {
                 turnEngine = TurnEngine::Parakeet;
@@ -4562,25 +4042,6 @@ void TranscriptionEngine::workerLoop()
         turnProvisional = false;
         lastPublished.clear();
         refreshTurnContext();
-        if (appleSessionId > 0) {
-            bool restored = false;
-            {
-                QMutexLocker lock(&m_stateMutex);
-                auto it = m_appleTurns.find(appleSessionId);
-                if (it != m_appleTurns.end()) {
-                    it->uiTurnId = uiId;
-                    it->callsign = turnCallsign;
-                    it->srcId = turnSrcId;
-                    if (!it->lastText.isEmpty() && m_currentTurnId.load(std::memory_order_relaxed) == uiId) {
-                        m_currentTranscript = it->lastText;
-                        restored = true;
-                    }
-                }
-            }
-            if (restored) {
-                QMetaObject::invokeMethod(this, &TranscriptionEngine::transcriptChanged, Qt::QueuedConnection);
-            }
-        }
     };
 
     auto closeTurnState = [&]() {
@@ -4588,7 +4049,6 @@ void TranscriptionEngine::workerLoop()
         turnOpen = false;
         turnProvisional = false;
         turnEngine = TurnEngine::None;
-        appleSessionId = 0;
     };
 
     auto endTurn = [&](int uiId, const QString &call, uint32_t src) {
@@ -4598,22 +4058,7 @@ void TranscriptionEngine::workerLoop()
         enhancer.flush(chunk16k);
         routeChunk();
 
-        if (turnEngine == TurnEngine::Apple && appleSessionId > 0) {
-            {
-                QMutexLocker lock(&m_stateMutex);
-                auto it = m_appleTurns.find(appleSessionId);
-                if (it != m_appleTurns.end()) {
-                    it->uiTurnId = uiId;
-                    it->callsign = call;
-                    it->srcId = src;
-                    it->ended = true;
-                    it->deadlineMs = monotonicMs() + kAppleFinalGraceMs;
-                }
-            }
-#if DS_HAS_APPLE_SPEECH
-            ios_speech_end_turn();
-#endif
-        } else if (turnEngine == TurnEngine::None) {
+        if (turnEngine == TurnEngine::None) {
             qInfo().noquote() << "[Transcription] turn" << uiId << call << "ended with no engine ready; nothing transcribed";
         } else if (turnEngine == TurnEngine::Parakeet || turnEngine == TurnEngine::Whisper) {
             if (!call.isEmpty() && call != turnCallsign) {
@@ -4671,13 +4116,6 @@ void TranscriptionEngine::workerLoop()
     auto abortTurn = [&]() {
         if (!turnOpen) {
             return;
-        }
-        if (turnEngine == TurnEngine::Apple && appleSessionId > 0) {
-#if DS_HAS_APPLE_SPEECH
-            ios_speech_cancel_turn();
-#endif
-            QMutexLocker lock(&m_stateMutex);
-            m_appleTurns.remove(appleSessionId);
         }
         closeTurnState();
     };
@@ -4781,28 +4219,7 @@ void TranscriptionEngine::workerLoop()
         }
 
         if (!enabled) {
-            finalizeAppleTurns(true);
             continue;
-        }
-
-        // Apple Speech gave up on the open over
-        const int failedSession = m_appleFailedSession.exchange(0, std::memory_order_acq_rel);
-        if (failedSession != 0 && turnOpen && turnEngine == TurnEngine::Apple && failedSession == appleSessionId) {
-            AppleTurnRecord rec;
-            {
-                QMutexLocker lock(&m_stateMutex);
-                auto it = m_appleTurns.find(appleSessionId);
-                if (it != m_appleTurns.end()) {
-                    rec = it.value();
-                    m_appleTurns.erase(it);
-                }
-            }
-            appleSessionId = 0;
-            turnEngine = TurnEngine::None;
-            if (!rec.lastText.isEmpty()) {
-                publishFinalTurn(rec.uiTurnId, rec.srcId, rec.callsign, rec.lastText);
-            }
-            qInfo().noquote() << "[Transcription] turn" << turnUiId << "Apple Speech ended with error";
         }
 
         // 3. A new handle / new over started
@@ -4973,10 +4390,7 @@ void TranscriptionEngine::workerLoop()
             }
         }
 
-        // 6. Publish Apple overs whose final result did not arrive within the grace period
-        finalizeAppleTurns(true);
-
-        // 7. Parakeet TDT v3 / Whisper: re-transcribe the sliding window as new audio arrives
+        // 6. Parakeet TDT v3 / Whisper: re-transcribe the sliding window as new audio arrives
         const bool isParakeetTurn = (turnEngine == TurnEngine::Parakeet && m_parakeetCtx != nullptr);
         const bool isWhisperTurn = (turnEngine == TurnEngine::Whisper && m_whisperCtx != nullptr);
         const bool localReady = isParakeetTurn || isWhisperTurn;

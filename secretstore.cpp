@@ -28,8 +28,6 @@
 #include <wincrypt.h>
 #endif
 
-// Apple platforms use secretstore_apple.mm instead of this file.
-#if !defined(Q_OS_IOS) && !defined(Q_OS_MACOS)
 
 namespace {
 #if defined(Q_OS_ANDROID)
@@ -136,4 +134,3 @@ void discard(const QString &name)
 
 } // namespace SecretStore
 
-#endif // !Q_OS_IOS && !Q_OS_MACOS

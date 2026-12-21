@@ -15,7 +15,7 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-// Hardware PTT buttons: headset media button, Bluetooth LE buttons (iOS CoreBluetooth) and
+// Hardware PTT buttons: headset media button, Bluetooth LE buttons (needs a platform driver, none yet) and
 // keyboard-type HID buttons. Lives on the GUI thread; QML applies the resulting TX edges.
 
 #ifndef PTTBUTTONMANAGER_H
@@ -35,7 +35,7 @@
 
 class PttButtonManager;
 
-// Catches hardware keyboard presses (keyboard-type Bluetooth PTT buttons). Foreground only on iOS.
+// Catches hardware keyboard presses (keyboard-type Bluetooth PTT buttons). Foreground only.
 class PttKeyEventFilter : public QObject
 {
     Q_OBJECT
@@ -144,7 +144,6 @@ signals:
 public slots:
     // Backends (always invoked on the GUI thread via queued connection)
     void onMediaCommand(int kind);
-    void onIntentCommand(int kind);   // Action Button / Siri / Shortcuts: 0 toggle, 1 stop
     void onBleState(int state);
     void onBleScanResult(const QString &id, const QString &name, int rssi, const QStringList &services, const QByteArray &mfg);
     void onBleConnected(const QString &id, const QString &name);
@@ -243,7 +242,6 @@ private:
     // Headset media button ("device" that cannot be removed)
     bool m_mediaEnabled = true;
     bool m_mediaTrackButtons = false;
-    ptt::DeviceRuntime m_intentRt;
     ptt::AutoSwitch m_mediaAutoSwitch = ptt::AutoSwitch::Unset;
     ptt::DeviceRuntime m_mediaRt;
     ptt::Mapping m_mediaMapping;

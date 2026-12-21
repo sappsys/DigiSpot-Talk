@@ -389,7 +389,7 @@ Page {
                                     placeholderText: (page.mode === "DMR" && appState && appState.privateCall)
                                                      ? qsTr("DMR ID (e.g. 9990)")
                                                      : qsTr("Talkgroup ID")
-                                    // Numbers-and-punctuation pad: unlike the iOS number pad it has a Done key
+                                    // Numbers-and-punctuation pad: it has a Done key
                                     inputMethodHints: Qt.ImhPreferNumbers | Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
                                     EnterKey.type: Qt.EnterKeyDone
                                     validator: RegularExpressionValidator { regularExpression: /[0-9]{0,8}/ }
@@ -1579,7 +1579,7 @@ Page {
                                                         icon: "\uf20a",
                                                         subtitle: qsTr("Real time speech to text"),
                                                         checked: !!(appState && appState.transcriptionEnabled),
-                                                        desc: qsTr("Live Transcription converts incoming radio speech into readable text on your screen in real time using on device speech recognition. You can choose Apple Neural, Whisper, or Parakeet in Settings.")
+                                                        desc: qsTr("Live Transcription converts incoming radio speech into readable text on your screen in real time using on device speech recognition. You can choose the language and model in Settings.")
                                                     }
                                                 ]
 
@@ -1664,12 +1664,10 @@ Page {
                                                         var lang = appState && appState.transcriptionLanguage
                                                                    ? String(appState.transcriptionLanguage).toUpperCase()
                                                                    : "AUTO"
-                                                        var eng = appState ? (appState.transcriptionEngine || "apple") : "apple"
+                                                        var eng = appState ? (appState.transcriptionEngine || "whisper") : "whisper"
                                                         var engName = (eng === "parakeet")
                                                                       ? qsTr("Parakeet v3")
-                                                                      : ((eng === "apple" && appState && appState.transcriptionAppleSupported)
-                                                                         ? qsTr("Apple Neural")
-                                                                         : qsTr("Whisper AI"))
+                                                                      : qsTr("Whisper AI")
                                                         return qsTr("Captions Engine: %1 (%2)").arg(engName).arg(lang)
                                                     }
                                                     font.pixelSize: t.fsCaption
@@ -2465,12 +2463,10 @@ Page {
                                             var lang = appState && appState.transcriptionLanguage
                                                        ? String(appState.transcriptionLanguage).toUpperCase()
                                                        : "AUTO"
-                                            var eng = appState ? (appState.transcriptionEngine || "apple") : "apple"
+                                            var eng = appState ? (appState.transcriptionEngine || "whisper") : "whisper"
                                             var tag = (eng === "parakeet")
                                                       ? qsTr("PARAKEET")
-                                                      : ((eng === "apple" && appState && appState.transcriptionAppleSupported)
-                                                         ? qsTr("NEURAL")
-                                                         : qsTr("WHISPER"))
+                                                      : qsTr("WHISPER")
                                             return lang + " · " + tag
                                         }
                                         font.pixelSize: t.fsCaption - 1
@@ -2827,41 +2823,28 @@ Page {
         }
 
         // ─────────────────────────────────────────────────────────
-        // COMPACT RESPONSIVE HOMEPAGE FOOTER CARD (Made with ♥ VU3LVO + support statement + pills)
+        // COMPACT HOMEPAGE FOOTER CARD
         // ─────────────────────────────────────────────────────────
         Rectangle {
             id: homeFooter
             x: contentRow.x
             y: contentRow.y + contentRow.implicitHeight + 12
             width: contentRow.width
-            implicitHeight: {
-                if (!footerButtons.visible)
-                    return footerText.implicitHeight + 24
-                return (sideBySide ? Math.max(footerText.implicitHeight, footerButtons.implicitHeight)
-                                   : footerText.implicitHeight + 10 + footerButtons.implicitHeight) + 24
-            }
+            implicitHeight: footerText.implicitHeight + 24
             radius: t.rMd
             clip: true
             color: t.surface2
             border.color: t.stroke
             border.width: 1
 
-            // Decided after the layout pass: flipping it mid-pass changes several layout properties at once
-            property bool sideBySide: false
-            function updateArrangement() {
-                var v = footerButtons.visible && width >= 560
-                if (v !== sideBySide) sideBySide = v
-            }
-            onWidthChanged: Qt.callLater(updateArrangement)
-
             // Positioner + anchors: wrapped text inside nested grid layouts needs a third layout pass
             Column {
                 id: footerText
                 anchors.left: parent.left
                 anchors.leftMargin: 12
-                anchors.right: homeFooter.sideBySide ? footerButtons.left : parent.right
-                anchors.rightMargin: homeFooter.sideBySide ? 14 : 12
-                y: homeFooter.sideBySide ? Math.round((homeFooter.height - height) / 2) : 12
+                anchors.right: parent.right
+                anchors.rightMargin: 12
+                y: 12
                 spacing: 4
 
                 Item {
@@ -2870,7 +2853,7 @@ Page {
 
                     Row {
                         id: sigRow
-                        x: homeFooter.sideBySide ? 0 : (parent.width - width) / 2
+                        x: (parent.width - width) / 2
                         anchors.verticalCenter: parent.verticalCenter
                         spacing: 6
 
@@ -2908,7 +2891,7 @@ Page {
                             Label {
                                 id: vuCallLabel
                                 anchors.centerIn: parent
-                                text: (Qt.platform.os === "android" || Qt.platform.os === "windows") ? "M8NLR" : "VU3LVO"
+                                text: "M8NLR"
                                 font.pixelSize: t.fsCaption
                                 font.bold: true
                                 color: t.accent
@@ -2919,107 +2902,12 @@ Page {
 
                 Label {
                     width: parent.width
-                    horizontalAlignment: homeFooter.sideBySide ? Text.AlignLeft : Text.AlignHCenter
-                    text: (Qt.platform.os === "android" || Qt.platform.os === "windows")
-                          ? qsTr("Built for the amateur radio community.")
-                          : qsTr("Built for the amateur radio community. Your support keeps DroidStar free and on the air for everyone.")
+                    horizontalAlignment: Text.AlignHCenter
+                    text: qsTr("Built for the amateur radio community.")
                     font.pixelSize: t.fsCaption
                     color: t.textMuted
                     opacity: 0.9
                     wrapMode: Text.WordWrap
-                }
-            }
-
-            // Support buttons: equal split under the text on phones, compact pills on the right when wide
-            RowLayout {
-                id: footerButtons
-                visible: Qt.platform.os !== "android" && Qt.platform.os !== "windows"
-                anchors.right: parent.right
-                anchors.rightMargin: 12
-                // Explicit width: dropping a left anchor at runtime would keep the stretched width
-                width: homeFooter.sideBySide ? implicitWidth : homeFooter.width - 24
-                y: homeFooter.sideBySide ? Math.round((homeFooter.height - height) / 2)
-                                         : footerText.y + footerText.height + 10
-                spacing: 8
-
-                Repeater {
-                    model: [
-                        {
-                            label: qsTr("Buy Me a Coffee"),
-                            icon: "\uf0f4",
-                            url: "https://buymeacoffee.com/rohithz",
-                            tintColor: "#F59E0B",
-                            iconColor: "#FBBF24"
-                        },
-                        {
-                            label: qsTr("PayPal Donation"),
-                            icon: "\uf1ed",
-                            url: "https://www.paypal.com/ncp/payment/NU89529268M2W",
-                            tintColor: "#38BDF8",
-                            iconColor: "#38BDF8"
-                        }
-                    ]
-
-                    delegate: Rectangle {
-                        id: miniDonatePill
-                        required property var modelData
-                        readonly property color accentTone: modelData.tintColor
-                        // Natural size from the texts' implicit widths, never from the clamped label width
-                        readonly property real naturalWidth: donateIcon.implicitWidth + 6 + donateLabel.implicitWidth + 24
-
-                        Layout.fillWidth: !homeFooter.sideBySide
-                        Layout.preferredWidth: homeFooter.sideBySide ? naturalWidth : 1
-                        Layout.minimumWidth: homeFooter.sideBySide ? naturalWidth : 0
-                        Layout.preferredHeight: 40
-                        implicitHeight: 40
-                        implicitWidth: naturalWidth
-                        radius: 10
-                        clip: true
-                        color: t.tint(accentTone, miniDonateMouse.pressed ? 0.28 : 0.15)
-                        border.color: t.tint(accentTone, miniDonateMouse.pressed ? 0.85 : 0.55)
-                        border.width: 1
-                        scale: miniDonateMouse.pressed ? 0.98 : 1.0
-                        Behavior on scale { NumberAnimation { duration: t.durFast } }
-                        Behavior on color { ColorAnimation { duration: t.durFast } }
-
-                        Row {
-                            id: btnInnerRow
-                            anchors.centerIn: parent
-                            spacing: 6
-
-                            Label {
-                                id: donateIcon
-                                text: miniDonatePill.modelData.icon
-                                font.family: "FontAwesome"
-                                font.pixelSize: 12
-                                color: miniDonatePill.modelData.iconColor
-                                anchors.verticalCenter: parent.verticalCenter
-                            }
-
-                            Label {
-                                id: donateLabel
-                                width: Math.min(implicitWidth,
-                                                Math.max(0, miniDonatePill.width - 24 - donateIcon.implicitWidth - 6))
-                                text: miniDonatePill.modelData.label
-                                font.pixelSize: t.fsSmall
-                                font.bold: true
-                                color: t.text
-                                elide: Text.ElideRight
-                                anchors.verticalCenter: parent.verticalCenter
-                            }
-                        }
-
-                        Accessible.role: Accessible.Link
-                        Accessible.name: miniDonatePill.modelData.label
-                        Accessible.onPressAction: Qt.openUrlExternally(miniDonatePill.modelData.url)
-
-                        MouseArea {
-                            id: miniDonateMouse
-                            anchors.fill: parent
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: Qt.openUrlExternally(miniDonatePill.modelData.url)
-                        }
-                    }
                 }
             }
         }

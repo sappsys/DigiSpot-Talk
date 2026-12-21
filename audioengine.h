@@ -54,8 +54,6 @@ public:
     static bool globalHdUpscale();
     static void setGlobalTxEnhance(bool enabled);
     static bool globalTxEnhance();
-    static void setGlobalVoiceIsolation(bool enabled);
-    static bool globalVoiceIsolation();
     static void setGlobalRxClean(bool enabled);
     static bool globalRxClean();
     static void setGlobalSpkPreampDb(float db);
@@ -66,7 +64,7 @@ public:
     static constexpr int kRxJitterMaxTargetMs = 250;
 
     // Saved user TX audio config. External/headset mic is tracked only; enhancements apply on all inputs.
-    static void loadSavedUserTxSettings(int nrMode, bool hdOn, bool txOn, bool viOn);
+    static void loadSavedUserTxSettings(int nrMode, bool hdOn, bool txOn);
     static int savedUserNoiseMode();
     static bool savedUserHdUpscale();
     static bool savedUserTxEnhance();
@@ -137,12 +135,9 @@ private:
     int m_playbackChannels { 1 };
     QAudioFormat::SampleFormat m_playbackSampleFormat { QAudioFormat::Int16 };
 
-    uint32_t m_lastPlayRouteGen { 0 };
-    uint32_t m_lastCapRouteGen { 0 };
     // Capture liveness: CoreAudio stops calling back after an interruption / media reset while
     // Qt's source still believes it is running, and its stop()/reset()/destructor then wait forever.
     qint64 m_lastCaptureCallbackMs = 0;
-    uint32_t m_captureIoGen = 0;           // iOS I/O invalidation generation when capture started
     bool captureSourceLooksDead() const;
     void reapCaptureSource();
     bool m_reinitializingSink { false };

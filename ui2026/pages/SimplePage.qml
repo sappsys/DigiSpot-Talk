@@ -573,7 +573,7 @@ Page {
                                 Layout.fillWidth: true
                                 Layout.minimumWidth: 60
                                 placeholderText: (page.isDmr && appState && appState.privateCall) ? qsTr("DMR ID") : qsTr("e.g. 91")
-                                // Numbers-and-punctuation pad: unlike the iOS number pad it has a Done key
+                                // Numbers-and-punctuation pad: it has a Done key
                                 inputMethodHints: Qt.ImhPreferNumbers | Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
                                 EnterKey.type: Qt.EnterKeyDone
                                 validator: RegularExpressionValidator { regularExpression: /[0-9]{0,8}/ }

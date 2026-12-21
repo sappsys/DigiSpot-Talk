@@ -18,7 +18,7 @@ The iOS app, TestFlight invites, and that changelog stay with VU3LVO. Questions 
 
 - Builds Android from the current upstream sources. Upstream 0.45.07 is the base of this letter line (public **0.45.07e**).
 - Merges later upstream updates and ships them as the next Android build.
-- Leaves the iOS project intact. Android work is in the `android/` package and `Q_OS_ANDROID` sections. Windows packaging lives in `windows/` with `Q_OS_WIN` / desktop gates — same product tree, not a fork.
+- Carries only the Android and Windows code; the iOS and macOS project files were removed. Android work is in the `android/` package and `Q_OS_ANDROID` sections. Windows packaging lives in `windows/` with `Q_OS_WIN` / desktop gates — same product tree, not a fork.
 
 Android and Windows share one product letter for this line: `0.45.07a`, then `b`, through `z`. Further builds of the same upstream version use the next letter on both platforms together. The Android package code is `450700` plus the letter index (`a` is `450701`) so each letter upgrades in place. The next upstream version, `0.45.08`, can start at `450800`. Shared features added on Android or Windows are brought across to the other before the next letter ships, unless a changelog note marks them as platform-only.
 
@@ -30,7 +30,7 @@ The keystore directory is not committed. To build a signed APK you need your own
 
 The BrandMeister live scanner is HTTPS. Qt for Android does not ship the OpenSSL libraries its TLS plugin loads, so this tree vendors OpenSSL 3.5.10 (LTS) under `third_party/android_openssl/` (Apache-2.0; see that directory's `LICENSE`). It is built from the official source tarball by `scripts/build-openssl-android.sh`. All bundled and downloaded third-party components, with licences, are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md); binary versions and checksums are in [third_party/VERSIONS](third_party/VERSIONS).
 
-Shared radio modes, keyboard PTT, QSO replay (saved as WAV), and Neural AI TX clarity (GTCRN via sherpa-onnx) are in the Android build. Live Activity, Bluetooth PTT, and Apple Speech stay on iOS.
+Shared radio modes, keyboard PTT, QSO replay (saved as WAV), and Neural AI TX clarity (GTCRN via sherpa-onnx) are in the Android build.
 
 ### Windows (desktop)
 

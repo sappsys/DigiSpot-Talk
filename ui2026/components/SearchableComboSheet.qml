@@ -40,7 +40,7 @@ Item {
 
     signal activated(int index, string text)
 
-    readonly property bool isMobile: Qt.platform.os === "ios" || Qt.platform.os === "android"
+    readonly property bool isMobile: Qt.platform.os === "android"
 
     Tokens { id: t }
 

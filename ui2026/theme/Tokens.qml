@@ -19,7 +19,7 @@ import QtQuick
 import QtQuick.Controls.Material
 
 QtObject {
-    // 2026 dark theme tokens (Material-friendly, iOS readable)
+    // 2026 dark theme tokens (Material-friendly)
     readonly property color bg: "#0B0F14"
     readonly property color surface: "#111827"
     readonly property color surface2: "#0F172A"
@@ -51,7 +51,7 @@ QtObject {
     readonly property int s5: 20
     readonly property int s6: 24
 
-    // Minimum comfortable touch target (Apple HIG / Material)
+    // Minimum comfortable touch target (Material)
     readonly property int controlHeight: 44
     // Forms read poorly when stretched across a tablet/desktop window
     readonly property int maxContentWidth: 860

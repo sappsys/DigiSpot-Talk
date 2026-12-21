@@ -22,43 +22,15 @@
 #include <QtDebug>
 #include <algorithm>
 
-#ifdef Q_OS_IOS
-#include "ios_replay_player.h"
-#else
 #include <QAudioOutput>
 #include <QMediaPlayer>
 #include <limits>
 #include <algorithm>
 #include <QUrl>
-#endif
 
 namespace {
 QsoReplayPlayer *s_player = nullptr;
 
-#ifdef Q_OS_IOS
-// Native callbacks may arrive on any thread: hop to the main thread before touching state.
-void replayFinishedThunk(bool completedNormally)
-{
-    if (QsoReplayPlayer *p = s_player) {
-        QMetaObject::invokeMethod(p, [p, completedNormally]() {
-            if (s_player == p) {
-                p->onFinished(completedNormally);
-            }
-        }, Qt::QueuedConnection);
-    }
-}
-
-void replayInterruptedThunk()
-{
-    if (QsoReplayPlayer *p = s_player) {
-        QMetaObject::invokeMethod(p, [p]() {
-            if (s_player == p) {
-                p->onInterrupted();
-            }
-        }, Qt::QueuedConnection);
-    }
-}
-#endif
 } // namespace
 
 QsoReplayPlayer::QsoReplayPlayer(QsoReplayEngine *engine, QObject *parent)
@@ -69,9 +41,6 @@ QsoReplayPlayer::QsoReplayPlayer(QsoReplayEngine *engine, QObject *parent)
     m_tick.setInterval(100);
     connect(&m_tick, &QTimer::timeout, this, &QsoReplayPlayer::refreshPosition);
 
-#ifdef Q_OS_IOS
-    ios_replay_player_init(&replayFinishedThunk, &replayInterruptedThunk);
-#else
     m_media = new QMediaPlayer(this);
     m_audioOut = new QAudioOutput(this);
     m_media->setAudioOutput(m_audioOut);
@@ -96,7 +65,6 @@ QsoReplayPlayer::QsoReplayPlayer(QsoReplayEngine *engine, QObject *parent)
             emit stateChanged();
         }
     });
-#endif
 
     if (m_engine) {
         // A clip removed by pruning/clear while it is loaded must not keep playing from a deleted file.
@@ -304,25 +272,6 @@ void QsoReplayPlayer::refreshPosition()
 
 // ── backends ─────────────────────────────────────────────────────────────────────────────────────
 
-#ifdef Q_OS_IOS
-
-bool QsoReplayPlayer::backendLoad(const QString &path, int *durationMs)
-{
-    const double seconds = ios_replay_player_load(path.toUtf8().constData());
-    if (seconds < 0.0) {
-        return false;
-    }
-    *durationMs = static_cast<int>(seconds * 1000.0 + 0.5);
-    return true;
-}
-bool QsoReplayPlayer::backendPlay() { return ios_replay_player_play(); }
-void QsoReplayPlayer::backendPause() { ios_replay_player_pause(); }
-void QsoReplayPlayer::backendStop() { ios_replay_player_stop(); }
-void QsoReplayPlayer::backendSeek(int ms) { ios_replay_player_seek(ms / 1000.0); }
-int QsoReplayPlayer::backendPositionMs() const { return static_cast<int>(ios_replay_player_position() * 1000.0 + 0.5); }
-void QsoReplayPlayer::backendSetVolume(qreal v) { ios_replay_player_set_volume(static_cast<float>(v)); }
-
-#else
 
 bool QsoReplayPlayer::backendLoad(const QString &path, int *durationMs)
 {
@@ -340,4 +289,3 @@ int QsoReplayPlayer::backendPositionMs() const
 }
 void QsoReplayPlayer::backendSetVolume(qreal v) { m_audioOut->setVolume(static_cast<float>(v)); }
 
-#endif

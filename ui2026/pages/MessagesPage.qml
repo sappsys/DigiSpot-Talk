@@ -52,12 +52,9 @@ Page {
                                            parseInt(appState.dmrtgid || "0") > 0)
     readonly property string restoreTg: app ? String(app.smsStandbyRestoreTg || "") : ""
 
-    // iOS reports the keyboard overlap natively (Qt's own window panning is disabled on this page).
-    // Android and desktop resize or pan the window themselves, so no inset is applied there.
+    // The platform resizes or pans the window for the keyboard, so no extra inset is applied.
     readonly property real safeBottom: (app && app.safeArea) ? app.safeArea.bottom : 0
-    readonly property real keyboardOverlap: (page.visible && Qt.platform.os === "ios" && smsManagerRef)
-                                            ? (smsManagerRef.keyboardHeight || 0) : 0
-    readonly property real kbInset: Math.max(0, keyboardOverlap - safeBottom)
+    readonly property real kbInset: 0
     property real kbAnimated: kbInset
     Behavior on kbAnimated { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
     // Landscape phone with the keyboard up leaves ~100pt for the chat: compact header, no banners,
@@ -605,9 +602,7 @@ Page {
         readonly property real safeRight: (_win && _win.safeArea) ? _win.safeArea.right : 0
         readonly property real ow: parent ? parent.width : 400
         readonly property real oh: parent ? parent.height : 800
-        readonly property real kb: Qt.platform.os === "ios"
-                                   ? page.keyboardOverlap
-                                   : (Qt.inputMethod.visible ? Qt.inputMethod.keyboardRectangle.height : 0)
+        readonly property real kb: Qt.inputMethod.visible ? Qt.inputMethod.keyboardRectangle.height : 0
         readonly property real topBound: Math.max(safeTop, page.mapToItem(null, 0, 0).y) + 10
         readonly property real bottomBound: oh - Math.max(kb, safeBottom) - 12
 
@@ -1282,7 +1277,7 @@ Page {
             Layout.preferredWidth: page.splitView ? Math.max(320, Math.min(400, page.width * 0.38)) : -1
             visible: page.splitView || !page.mobileThreadOpen
             // Icon-only buttons are decided by the pane, not the page: the split-view inbox is 320-400pt
-            // wide even on a large iPad
+            // wide even on a large tablet
             readonly property bool compact: width > 0 && width < 390
             radius: page.splitView ? t.rMd : 0
             color: page.splitView ? t.surface2 : "transparent"

@@ -75,13 +75,11 @@ public:
     Q_INVOKABLE QVariantList getActiveFavouriteCalls() const;
     Q_INVOKABLE QVariantMap getHoselineStatus() const;
 
-    Q_INVOKABLE void updateNowPlayingRX(const QString& callsign, const QString& name, const QString& country);
     Q_INVOKABLE QString lookupCallsignForDmrId(uint32_t dmrId) const;
     Q_INVOKABLE uint32_t lookupDmrIdForCallsign(const QString &callsign) const;
     Q_INVOKABLE QVariantList searchDmrContacts(const QString &query, int limit = 15) const;
     Q_INVOKABLE bool isDmrConnected() const;
     void requestDmrSms(int msgId, uint32_t dstId, const QString &text, bool isGroup, int format);
-    void setup_state_change_listeners();
     
 
 signals:
@@ -139,8 +137,6 @@ signals:
     void app_update_state(const QString &phase, const QString &available, bool newer, int percent, const QString &detail);
     void config_transfer(const QString &result, const QString &detail);
 public slots:
-    void handle_background_state();
-    void handle_foreground_state();
     void updateDeviceListInQML();
     
 
@@ -275,14 +271,6 @@ public slots:
     }
     bool get_tx_enhance() { return AudioEngine::globalTxEnhance(); }
     Q_INVOKABLE bool is_external_mic_active() { return AudioEngine::isExternalMicActive(); }
-    void set_voice_isolation(bool on)
-    {
-        AudioEngine::setGlobalVoiceIsolation(on);
-        if (m_settings && m_settings_processed) {
-            m_settings->setValue("AUDIO_VOICE_ISOLATION", AudioEngine::globalVoiceIsolation());
-        }
-    }
-    bool get_voice_isolation() { return AudioEngine::globalVoiceIsolation(); }
     void set_rx_clean(bool on)
     {
         AudioEngine::setGlobalRxClean(on);
@@ -455,7 +443,6 @@ public slots:
     QString get_arch() { return QSysInfo::currentCpuArchitecture(); }
     QString get_build_abi() { return QSysInfo::buildAbi(); }
     QString get_software_build();
-    QVariantMap get_safe_area();
 
     QString appUpdatePhase() const { return m_appUpdatePhase; }
     QString appUpdateAvailable() const { return m_appUpdateAvailable; }

@@ -1,9 +1,9 @@
 QT += quick quickcontrols2 network multimedia core gui concurrent
 
-unix:!ios:!android:QT += serialport
+unix:!android:QT += serialport
 win32:QT += serialport
 # Desktop settings export/restore uses QFileDialog.
-!android:!ios:QT += widgets
+!android:QT += widgets
 !win32:LIBS += -ldl
 win32:LIBS += -lws2_32 -lz
 # Dynamic Qt + windeployqt for a self-contained folder. MinGW may still
@@ -37,34 +37,14 @@ DROIDSTAR_VERSION = $${DROIDSTAR_UPSTREAM_VERSION}$${DROIDSTAR_LETTER}
 DROIDSTAR_VERSION_CODE = $${DS_VERSION_DIGITS}$${DS_LETTER_INDEX}
 
 VERSION = $$DROIDSTAR_UPSTREAM_VERSION
-RC_ICONS = images/droidstar.ico
 win32:RC_ICONS = images/droidstar_android.ico
-ICON = images/droidstar.icns
 # Same product letter as Android for this line. Packaging lives in windows/.
 win32:DEFINES += APP_VERSION=\\\"$${DROIDSTAR_VERSION}\\\"
 win32:DEFINES += DROIDSTAR_WINDOWS=1
-macx:LIBS += -framework AVFoundation -framework Accelerate -framework Metal -framework MetalKit
-macx:DEFINES += GGML_USE_ACCELERATE GGML_USE_METAL
-macx:QMAKE_MACOSX_DEPLOYMENT_TARGET = 12.0
-macx:QMAKE_INFO_PLIST = Info.plist.mac
-ios:LIBS += -framework AVFoundation -framework AudioToolbox -framework UIKit -framework MobileCoreServices -framework MediaPlayer -framework Accelerate -framework Metal -framework MetalKit -framework UserNotifications -framework Speech -framework CoreML -framework CoreBluetooth -lz
-ios:IPHONESIMULATOR_ARCHS = x86_64 arm64
-ios:CONFIG(iphonesimulator, iphoneos|iphonesimulator):LIBS += -L$$PWD/third_party/sherpa-onnx/lib/ios-simulator -lsherpa-onnx -lonnxruntime
-ios:CONFIG(iphoneos, iphoneos|iphonesimulator):LIBS += -L$$PWD/third_party/sherpa-onnx/lib/ios-arm64 -lsherpa-onnx -lonnxruntime
 # Neural TX clarity (GTCRN via sherpa-onnx). Windows ships DLLs next to the EXE;
 # Android loads the arm64 .so files through ANDROID_EXTRA_LIBS.
 win32:LIBS += -L$$PWD/third_party/sherpa-onnx/lib/win-x64 -lsherpa-onnx-c-api -lonnxruntime
 android:LIBS += -L$$PWD/third_party/sherpa-onnx/lib/android-arm64-v8a -lsherpa-onnx-c-api -lonnxruntime
-ios:DEFINES += GGML_USE_ACCELERATE GGML_USE_METAL
-ios:QMAKE_IOS_DEPLOYMENT_TARGET=15.1
-ios:QMAKE_TARGET_BUNDLE_PREFIX = org.dudetronics
-ios:QMAKE_BUNDLE = droidstar
-ios:VERSION = $$DROIDSTAR_UPSTREAM_VERSION
-ios:Q_ENABLE_BITCODE.name = ENABLE_BITCODE
-ios:Q_ENABLE_BITCODE.value = NO
-ios:QMAKE_MAC_XCODE_SETTINGS += Q_ENABLE_BITCODE
-ios:QMAKE_ASSET_CATALOGS += Images.xcassets
-ios:QMAKE_INFO_PLIST = Info.plist
 VERSION_BUILD='$(shell cd $$PWD;git rev-parse --short HEAD)'
 DEFINES += VERSION_NUMBER=\"\\\"$${VERSION_BUILD}\\\"\"
 DEFINES += QT_DEPRECATED_WARNINGS
@@ -129,7 +109,6 @@ SOURCES += \
         ref.cpp \
         xrf.cpp \
         ysf.cpp \
-        LiveActivityQtBridge.cpp \
         QsoReplayEngine.cpp \
         QsoReplayPlayer.cpp \
         ReplayWavWriter.cpp \
@@ -146,61 +125,18 @@ SOURCES += \
 android:QT += core-private
 android:SOURCES += androidserialport.cpp android_platform.cpp
 
-# Desktop stand-ins for iOS bridges (Windows / Linux / macOS)
-!ios:!android:SOURCES += desktop_platform.cpp
+# Platform notification hooks for desktop (Windows / Linux)
+!android:SOURCES += desktop_platform.cpp
 # Saved-password protection (secretstore.h): Android Keystore via SecretStore.java, Windows DPAPI,
-# Keychain on Apple platforms (secretstore_apple.mm), plaintext fallback elsewhere.
+# plaintext fallback elsewhere.
 HEADERS += secretstore.h
-!ios:!macx:SOURCES += secretstore.cpp
-ios|macx:OBJECTIVE_SOURCES += secretstore_apple.mm
-ios|macx:LIBS += -framework Security
 win32:LIBS += -lcrypt32
 
-# Non-iOS source files
-!ios:SOURCES += serialambe.cpp serialmodem.cpp
-
-# Objective-C source files for macOS and iOS
-macx:OBJECTIVE_SOURCES += micpermission.mm ios_notifications.mm third_party/whisper/ggml-metal.m
-ios:OBJECTIVE_SOURCES += micpermission.mm AudioSessionManager.mm ios_ble_ptt.mm iosshare.mm
-ios:HEADERS += ios_ble_ptt.h
-ios:OBJECTIVE_SOURCES += ios_live_activity.mm ios_notifications.mm ios_speech_recognizer.mm third_party/whisper/ggml-metal.m
-ios:OBJECTIVE_SOURCES += ReplayAacWriter.mm ios_replay_player.mm
-ios:CONFIG += no_autoqmake
-ios:QMAKE_CXXFLAGS += -fobjc-arc
-ios:QMAKE_CXXFLAGS += -Wno-unnecessary-virtual-specifier
-ios:QMAKE_CFLAGS += -Wno-unnecessary-virtual-specifier
-
-# Live Activities / Dynamic Island require Swift compilation on iOS.
-# We include LiveActivityManager.swift here so it is ALWAYS part of the generated Xcode target
-# after running iOS qmake (no manual "Target Membership" re-adding each build).
-#
-# IMPORTANT:
-# - Generate the Xcode project with the iOS qmake:
-#   ./6.6.1/ios/bin/qmake ../DroidStar.pro
-# - The Widget UI is NOT in this file anymore (moved out to avoid module conflicts).
-ios:SOURCES += LiveActivityManager.swift
-ios:SOURCES += DroidStarActivityAttributes.swift
-ios:SOURCES += PttAppIntents.swift
-
-# Xcode Swift build settings (qmake needs .name/.value objects; "KEY=VALUE" strings
-# generate an empty SWIFT_VERSION and break the build after every qmake run)
-ios:Q_SWIFT_VERSION.name = SWIFT_VERSION
-ios:Q_SWIFT_VERSION.value = 5.0
-ios:Q_CLANG_ENABLE_MODULES.name = CLANG_ENABLE_MODULES
-ios:Q_CLANG_ENABLE_MODULES.value = YES
-ios:Q_EMBED_SWIFT_STDLIB.name = ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES
-ios:Q_EMBED_SWIFT_STDLIB.value = YES
-ios:QMAKE_MAC_XCODE_SETTINGS += Q_SWIFT_VERSION Q_CLANG_ENABLE_MODULES Q_EMBED_SWIFT_STDLIB
-
-
-                         
+SOURCES += serialambe.cpp serialmodem.cpp secretstore.cpp
 
 
 resources.files = main.qml fontawesome-webfont.ttf \
                   qtquickcontrols2.conf \
-                  images/droidstar.png \
-                  images/droidstar_logo.png \
-                  images/droidstar_logo_white.png \
                   images/droidstar_android.png \
                   images/droidstar_android_logo.png \
                   images/droidstar_android_logo_white.png \
@@ -219,7 +155,6 @@ resources.files = main.qml fontawesome-webfont.ttf \
                   ui2026/components/AppButton.qml \
                   ui2026/components/HeaderAction.qml \
                   ui2026/components/Toast.qml \
-                  ui2026/components/DonateButtons.qml \
                   ui2026/components/TxButton.qml \
                   ui2026/components/AppDialog.qml \
                   ui2026/components/ChatAvatar.qml \
@@ -240,7 +175,6 @@ resources.files = main.qml fontawesome-webfont.ttf \
                   ui2026/pages/LogPage.qml \
                   ui2026/pages/HostsPage.qml \
                   ui2026/pages/AboutPage.qml \
-                  third_party/whisper/ggml-metal.metal \
                   third_party/sherpa-onnx/models/gtcrn_simple.onnx
 resources.prefix = /$${TARGET}
 RESOURCES += resources
@@ -261,7 +195,6 @@ HEADERS += \
 	DMRDefines.h \
 	vuidupdater.h \
 	LogHandler.h \
-	AudioSessionManager.h \
 	pttbuttonmanager.h \
 	pttclassifier.h \
      Golay24128.h \
@@ -321,25 +254,20 @@ HEADERS += \
 	vocoder_plugin.h \
 	xrf.h \
 	ysf.h \
-        LiveActivityQtBridge.h \
-        ios_live_activity.h \
         QsoReplayCapture.h \
         QsoReplayEngine.h \
         QsoReplayPlayer.h \
         ReplayFileWriter.h \
-        ios_replay_player.h \
         TranscriptionEngine.h \
         NetReminderManager.h \
-        ios_notifications.h \
-        ios_speech_recognizer.h \
+        platform_notifications.h \
         third_party/whisper/whisper.h \
         third_party/whisper/ggml.h \
         third_party/whisper/ggml-alloc.h \
         third_party/whisper/ggml-backend.h \
         third_party/whisper/ggml-backend-impl.h \
         third_party/whisper/ggml-impl.h \
-        third_party/whisper/ggml-quants.h \
-        third_party/whisper/ggml-metal.h
+        third_party/whisper/ggml-quants.h
 
 !contains(DEFINES, USE_EXTERNAL_CODEC2){
 HEADERS += \
@@ -375,8 +303,7 @@ SOURCES += \
 }
 
 android:HEADERS += androidserialport.h
-macx:HEADERS += micpermission.h
-!ios:HEADERS += serialambe.h serialmodem.h
+HEADERS += serialambe.h serialmodem.h
 # Android version name/code come from DROIDSTAR_VERSION at the top of this file.
 android:ANDROID_VERSION_NAME = $$DROIDSTAR_VERSION
 android:ANDROID_VERSION_CODE = $$DROIDSTAR_VERSION_CODE

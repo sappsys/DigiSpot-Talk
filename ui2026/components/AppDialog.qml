@@ -24,11 +24,7 @@ Dialog {
     readonly property real safeBottom: _safe ? _safe.bottom : 0
     readonly property real safeLeft: _safe ? _safe.left : 0
     readonly property real safeRight: _safe ? _safe.right : 0
-    readonly property real keyboardHeight: {
-        if (Qt.platform.os === "ios" && _win && _win.smsManagerRef && _win.smsManagerRef.keyboardHeight !== undefined)
-            return _win.smsManagerRef.keyboardHeight
-        return Qt.inputMethod.visible ? Qt.inputMethod.keyboardRectangle.height : 0
-    }
+    readonly property real keyboardHeight: Qt.inputMethod.visible ? Qt.inputMethod.keyboardRectangle.height : 0
     readonly property real parentWidth: parent ? parent.width : 400
     readonly property real parentHeight: parent ? parent.height : 700
     // Height left for the dialog between the top inset and the keyboard (or bottom inset)

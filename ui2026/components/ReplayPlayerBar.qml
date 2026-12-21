@@ -23,7 +23,7 @@ import "../theme"
 
 // Compact QSO Replay player: play/pause, scrubber, position and close. Collapses to nothing when
 // no clip is loaded. Space toggles playback and Esc closes it when the bar has keyboard focus
-// (iPad hardware keyboards); both are harmless elsewhere.
+// (hardware keyboards); both are harmless elsewhere.
 Rectangle {
     id: root
 

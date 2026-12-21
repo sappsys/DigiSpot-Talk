@@ -23,7 +23,7 @@ import "../theme"
 
 // Labelled text input with optimistic local updates and a debounced commit.
 // `edited` fires on every keystroke (update UI state); `committed` fires after a pause,
-// on Enter, or on focus loss (push to backend). iOS can skip editingFinished when the
+// on Enter, or on focus loss (push to backend). Some keyboards skip editingFinished when the
 // app is backgrounded, hence the debounce.
 ColumnLayout {
     id: root
@@ -57,7 +57,7 @@ ColumnLayout {
 
     function _sanitizePasswordText(s) {
         if (!s) return ""
-        // Normalize iOS smart punctuation back to standard ASCII symbols used in passwords
+        // Normalize smart punctuation back to standard ASCII symbols used in passwords
         return s.replace(/[\u2018\u2019]/g, "'")
                 .replace(/[\u201C\u201D]/g, "\"")
                 .replace(/\u2014/g, "--")
@@ -74,7 +74,7 @@ ColumnLayout {
 
     function commitNow() {
         commitTimer.stop()
-        // If iOS IME still has uncommitted preedit text while focused, don't commit partial text mid-composition
+        // If the IME still has uncommitted preedit text while focused, don't commit partial text mid-composition
         if (field.activeFocus && field.preeditText && field.preeditText.length > 0) {
             return
         }

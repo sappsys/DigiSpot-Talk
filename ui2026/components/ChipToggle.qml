@@ -79,7 +79,7 @@ Rectangle {
     MouseArea {
         id: chipMouse
         anchors.fill: parent
-        hoverEnabled: Qt.platform.os !== "ios" && Qt.platform.os !== "android"
+        hoverEnabled: Qt.platform.os !== "android"
         pressAndHoldInterval: 380
         cursorShape: Qt.PointingHandCursor
         onClicked: root.clicked()

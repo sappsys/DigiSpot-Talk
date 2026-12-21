@@ -1,13 +1,11 @@
 /*
-    Android stand-ins for the iOS-only bridges (Live Activity, notifications,
-    keyboard inset). The radio core calls these unconditionally.
+    Android platform glue: notifications, exact alarms and the radio service.
 
     Copyright (C) 2026
     GPL-3.0-or-later
 */
 
-#include "ios_live_activity.h"
-#include "ios_notifications.h"
+#include "platform_notifications.h"
 
 #include <QCoreApplication>
 #include <QDebug>
@@ -119,24 +117,7 @@ void consumePendingTaps()
 }
 } // namespace
 
-extern "C" bool ios_live_activity_is_available(void)
-{
-    return false;
-}
-
-extern "C" void ios_live_activity_start_or_update(const char *, const char *, const char *, const char *, const char *)
-{
-}
-
-extern "C" void ios_live_activity_end(void)
-{
-}
-
-extern "C" void ios_live_activity_end_all(void)
-{
-}
-
-void ios_notifications_init(DSNotificationTapCallback tapCb, DSNotificationDeliveredCallback deliveredCb)
+void platform_notifications_init(DSNotificationTapCallback tapCb, DSNotificationDeliveredCallback deliveredCb)
 {
     s_netTap = tapCb;
     s_netDelivered = deliveredCb;
@@ -159,7 +140,7 @@ void ios_notifications_init(DSNotificationTapCallback tapCb, DSNotificationDeliv
     }
 }
 
-void ios_notifications_request_permission(DSNotificationPermissionCallback cb)
+void platform_notifications_request_permission(DSNotificationPermissionCallback cb)
 {
     if (androidSdk() < 33) {
         deliverPermission(cb, true);
@@ -168,7 +149,7 @@ void ios_notifications_request_permission(DSNotificationPermissionCallback cb)
     watchPermission(QtAndroidPrivate::requestPermission(QStringLiteral("android.permission.POST_NOTIFICATIONS")), cb);
 }
 
-void ios_notifications_check_permission(DSNotificationPermissionCallback cb)
+void platform_notifications_check_permission(DSNotificationPermissionCallback cb)
 {
     if (androidSdk() < 33) {
         deliverPermission(cb, true);
@@ -177,7 +158,7 @@ void ios_notifications_check_permission(DSNotificationPermissionCallback cb)
     watchPermission(QtAndroidPrivate::checkPermission(QStringLiteral("android.permission.POST_NOTIFICATIONS")), cb);
 }
 
-void ios_notifications_replace_scheduled_alerts(const std::vector<DSScheduledAlert> &alerts)
+void platform_notifications_replace_scheduled_alerts(const std::vector<DSScheduledAlert> &alerts)
 {
     QJniObject context = androidContext();
     if (!context.isValid()) {
@@ -218,7 +199,7 @@ void ios_notifications_replace_scheduled_alerts(const std::vector<DSScheduledAle
         whenMs);
 }
 
-bool ios_notifications_can_schedule_exact_alarms()
+bool platform_notifications_can_schedule_exact_alarms()
 {
     QJniObject context = androidContext();
     if (!context.isValid()) {
@@ -231,7 +212,7 @@ bool ios_notifications_can_schedule_exact_alarms()
         context.object());
 }
 
-void ios_notifications_open_exact_alarm_settings()
+void platform_notifications_open_exact_alarm_settings()
 {
     QJniObject context = androidContext();
     if (!context.isValid()) {
@@ -244,12 +225,12 @@ void ios_notifications_open_exact_alarm_settings()
         context.object());
 }
 
-void ios_notifications_set_sms_tap_callback(DSSmsNotificationTapCallback tapCb)
+void platform_notifications_set_sms_tap_callback(DSSmsNotificationTapCallback tapCb)
 {
     s_smsTap = tapCb;
 }
 
-void ios_notifications_post_sms_alert(const QString &threadId, const QString &title, const QString &body)
+void platform_notifications_post_sms_alert(const QString &threadId, const QString &title, const QString &body)
 {
     QJniObject context = androidContext();
     if (!context.isValid()) {
@@ -263,18 +244,6 @@ void ios_notifications_post_sms_alert(const QString &threadId, const QString &ti
         QJniObject::fromString(threadId).object<jstring>(),
         QJniObject::fromString(title).object<jstring>(),
         QJniObject::fromString(body).object<jstring>());
-}
-
-void ios_keyboard_observer_init(DSKeyboardHeightCallback cb)
-{
-    // Android resizes the Qt window for the IME, so an extra inset would double-pad the chat.
-    if (cb) {
-        cb(0);
-    }
-}
-
-void ios_set_chat_keyboard_mode(bool)
-{
 }
 
 void android_start_radio_service()

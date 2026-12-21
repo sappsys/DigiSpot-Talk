@@ -156,7 +156,7 @@ Rectangle {
     MouseArea {
         id: cardMouse
         anchors.fill: parent
-        hoverEnabled: Qt.platform.os !== "ios" && Qt.platform.os !== "android"
+        hoverEnabled: Qt.platform.os !== "android"
         pressAndHoldInterval: 360
         cursorShape: Qt.PointingHandCursor
         onClicked: card.toggleRequested()

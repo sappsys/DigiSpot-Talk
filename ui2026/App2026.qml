@@ -30,12 +30,12 @@ import "pages"
 ApplicationWindow {
     id: window
 
-    readonly property bool isMobile: (Qt.platform.os === "ios" || Qt.platform.os === "android")
+    readonly property bool isMobile: (Qt.platform.os === "android")
     readonly property bool isWindows: Qt.platform.os === "windows"
 
     visible: true
     visibility: isMobile ? Window.FullScreen : Window.Windowed
-    // Desktop (Windows/Linux/macOS) uses a resizable window; phone UI stays full screen.
+    // Desktop (Windows/Linux) uses a resizable window; phone UI stays full screen.
     width: isMobile ? Screen.width : (isWindows ? 1100 : 430)
     height: isMobile ? Screen.height : (isWindows ? 720 : 820)
     minimumWidth: isMobile ? 0 : (isWindows ? 900 : 320)
@@ -68,7 +68,7 @@ ApplicationWindow {
         property bool m17VoiceFull: true
         property string ttsVoice: "Mic"
         property bool transcriptionEnabled: false
-        property string transcriptionEngine: "apple"
+        property string transcriptionEngine: "whisper"
         property string transcriptionLanguage: "auto"
         property string transcriptionModel: "base"
         property string smsRestoreTg: ""
@@ -97,7 +97,6 @@ ApplicationWindow {
     // Context properties exposed from C++ (existing backend)
     property var vuidUpdaterRef: (typeof vuidUpdater !== "undefined") ? vuidUpdater : null
     property var logHandlerRef: (typeof logHandler !== "undefined") ? logHandler : null
-    property var liveActivityRef: (typeof liveActivity !== "undefined") ? liveActivity : null
     property var transcriptionEngineRef: (typeof transcriptionEngine !== "undefined") ? transcriptionEngine : null
     property var smsManagerRef: (typeof smsManager !== "undefined") ? smsManager : null
     // Engine turn ids restart at 0 each launch; logged turns are keyed by session so a new turn never overwrites an old one
@@ -140,7 +139,7 @@ ApplicationWindow {
     property bool initializing: false
 
     // ─────────────────────────────────────────────────────────
-    // SAFE AREA (notch / Dynamic Island / home indicator / landscape sensor housing)
+    // SAFE AREA (extra insets; zero because the system bars already pad the window)
     // ─────────────────────────────────────────────────────────
     QtObject {
         id: safeAreaObj
@@ -150,32 +149,6 @@ ApplicationWindow {
         property real right: 0
     }
     readonly property var safeArea: safeAreaObj
-
-    function refreshSafeArea() {
-        if (window.droidstar && typeof window.droidstar.get_safe_area === "function") {
-            var m = window.droidstar.get_safe_area()
-            if (m && m.valid) {
-                safeAreaObj.top = m.top
-                safeAreaObj.left = m.left
-                safeAreaObj.bottom = m.bottom
-                safeAreaObj.right = m.right
-                return
-            }
-        }
-        // Fallback for builds without the native hook: legacy portrait values.
-        if (Qt.platform.os === "ios") {
-            var portrait = window.height >= window.width
-            safeAreaObj.top = portrait ? 47 : 0
-            safeAreaObj.bottom = portrait ? 20 : 21
-            safeAreaObj.left = portrait ? 0 : 47
-            safeAreaObj.right = portrait ? 0 : 47
-        }
-    }
-
-    // UIKit updates insets after the rotation layout pass; query shortly after.
-    Timer { id: safeAreaTimer; interval: 80; onTriggered: window.refreshSafeArea() }
-    onWidthChanged: safeAreaTimer.restart()
-    onHeightChanged: safeAreaTimer.restart()
 
     // ─────────────────────────────────────────────────────────
     // RESPONSIVE NAVIGATION
@@ -246,9 +219,6 @@ ApplicationWindow {
     function navigate(key) {
         if (pageKeys.indexOf(key) < 0 || key === "simple") return
         window.pendingNav = ""
-        if (window.smsManagerRef && typeof window.smsManagerRef.setChatKeyboardMode === "function") {
-            window.smsManagerRef.setChatKeyboardMode(key === "messages")
-        }
         _markVisited(key)
         window.currentPage = key
         if (!navDocked && navDrawer.opened)
@@ -488,7 +458,6 @@ ApplicationWindow {
         property bool hdUpscale: true
         property bool txEnhance: false
         property bool externalMicActive: false
-        property bool voiceIsolation: false
         property bool rxClean: false
         property real micGain: 0.5
         property real spkVolume: 1.0
@@ -606,14 +575,8 @@ ApplicationWindow {
         // Live RX transcription state
         property bool transcriptionEnabled: false
         property bool transcriptionLogEnabled: true
-        property string transcriptionEngine: "apple"
-        property bool transcriptionAppleSupported: Qt.platform.os === "ios"
-        property bool transcriptionAppleAvailable: false
-        property bool transcriptionParakeetSupported: Qt.platform.os === "ios"
-        property string transcriptionDeviceName: ""
-        property string transcriptionParakeetDisabledReason: ""
-        property string transcriptionSmallDisabledReason: ""
-        property string transcriptionTurboDisabledReason: ""
+        property string transcriptionEngine: "whisper"
+        property bool transcriptionParakeetSupported: false
         property string transcriptionLanguage: "auto"
         property string transcriptionModel: "base"
         property string transcriptionModelName: ""
@@ -1078,8 +1041,6 @@ ApplicationWindow {
         // to emit that signal and snap the switches off mid-QSO.
         if (typeof droidstar.is_external_mic_active === "function")
             appState.externalMicActive = !!droidstar.is_external_mic_active()
-        if (typeof droidstar.get_voice_isolation === "function")
-            appState.voiceIsolation = !!droidstar.get_voice_isolation()
         if (typeof droidstar.get_rx_clean === "function")
             appState.rxClean = !!droidstar.get_rx_clean()
         if (typeof droidstar.get_spk_preamp_db === "function")
@@ -1174,11 +1135,6 @@ ApplicationWindow {
         // CC state comes from TranscriptionEngine's own saved settings; sync it before anything below can throw
         window._syncTranscriptionState()
         try {
-            // Clean up any orphan Live Activities from previous app runs
-            if (window.liveActivityRef && window.liveActivityRef.endAll) {
-                window.liveActivityRef.endAll()
-            }
-
             window._bulkPush = true
             // Load all settings from QSettings (also calls process_mode_change -> emits mode_changed)
             droidstar.process_settings()
@@ -1458,11 +1414,6 @@ ApplicationWindow {
         if (droidstar && typeof droidstar.set_tx_enhance === "function")
             droidstar.set_tx_enhance(v)
     }
-    function setVoiceIsolation(on) {
-        appState.voiceIsolation = !!on
-        if (droidstar && typeof droidstar.set_voice_isolation === "function")
-            droidstar.set_voice_isolation(appState.voiceIsolation)
-    }
     function setRxClean(on) {
         var v = !!on
         if (droidstar && typeof droidstar.set_rx_clean === "function") {
@@ -1521,21 +1472,7 @@ ApplicationWindow {
         appState.transcriptionEnabled = !!window.transcriptionEngineRef.enabled
         appState.transcriptionLogEnabled = !!window.transcriptionEngineRef.logTranscripts
         appState.transcriptionEngine = window.transcriptionEngineRef.engineType || "whisper"
-        appState.transcriptionAppleSupported = !!window.transcriptionEngineRef.appleSpeechSupported
-        appState.transcriptionAppleAvailable = !!window.transcriptionEngineRef.appleSpeechAvailable
         appState.transcriptionParakeetSupported = !!window.transcriptionEngineRef.parakeetSupported
-        if (appState.transcriptionDeviceName === "") {
-            appState.transcriptionDeviceName = window.transcriptionEngineRef.deviceModelName || ""
-            appState.transcriptionParakeetDisabledReason = window.transcriptionEngineRef.modelUnsupportedReason
-                                                           ? (window.transcriptionEngineRef.modelUnsupportedReason("parakeet") || "")
-                                                           : ""
-            appState.transcriptionSmallDisabledReason = window.transcriptionEngineRef.modelUnsupportedReason
-                                                        ? (window.transcriptionEngineRef.modelUnsupportedReason("small") || "")
-                                                        : ""
-            appState.transcriptionTurboDisabledReason = window.transcriptionEngineRef.modelUnsupportedReason
-                                                        ? (window.transcriptionEngineRef.modelUnsupportedReason("turbo") || "")
-                                                        : ""
-        }
         appState.transcriptionLanguage = window.transcriptionEngineRef.language || "auto"
         appState.transcriptionModel = window.transcriptionEngineRef.modelType || "base"
         appState.transcriptionModelName = window.transcriptionEngineRef.modelDisplayName || ""
@@ -1564,7 +1501,7 @@ ApplicationWindow {
     }
 
     function setTranscriptionEngine(engine) {
-        var e = (engine === "parakeet") ? "parakeet" : ((engine === "whisper") ? "whisper" : "apple")
+        var e = (engine === "parakeet") ? "parakeet" : "whisper"
         appState.transcriptionEngine = e
         controlSettings.transcriptionEngine = e
         if (window.transcriptionEngineRef) {
@@ -2304,7 +2241,6 @@ ApplicationWindow {
                 if (errorDialog.text === "") errorDialog.text = qsTr("Connection refused.")
                 errorDialog.open()
             }
-            window.updateDynamicIsland()
         }
 
         function onSwtx_state(s) { appState.swtx = !!s }
@@ -2365,9 +2301,7 @@ ApplicationWindow {
     Connections {
         target: Qt.application
         function onStateChanged() {
-            if (Qt.application.state === Qt.ApplicationActive) {
-                safeAreaTimer.restart()
-            } else if (!appState.toggleTx && appState.txActive
+            if (Qt.application.state !== Qt.ApplicationActive && !appState.toggleTx && appState.txActive
                        && !(window.pttButtonsRef && window.pttButtonsRef.holdActive)) {
                 // A held on-screen PTT can't be released once we lose the touch; don't leave TX keyed.
                 // A Bluetooth button hold keeps working with the screen off, so it is left alone.
@@ -2396,16 +2330,9 @@ ApplicationWindow {
         enabled: window.vuidUpdaterRef !== null
         function onFetchedFirstNameChanged(name) {
             appState.fetchedFirstName = name
-            // Update iOS Now Playing / Lock Screen with latest RX info
-            if (window.droidstar && appState.data1) {
-                window.droidstar.updateNowPlayingRX(appState.data1, appState.fetchedFirstName, appState.fetchedCountry)
-            }
         }
         function onFetchedCountryChanged(country) {
             appState.fetchedCountry = country
-            if (window.droidstar && appState.data1) {
-                window.droidstar.updateNowPlayingRX(appState.data1, appState.fetchedFirstName, appState.fetchedCountry)
-            }
         }
         function onUserLookupReady(dmrId, callsign, name, country) {
             // Only log if this matches the last requested RX key
@@ -2632,74 +2559,6 @@ ApplicationWindow {
         function onTxActiveChanged() { appState.txSeconds = 0 }
     }
 
-    Timer {
-        id: dynamicIslandDebounce
-        interval: 25
-        repeat: false
-        onTriggered: window.updateDynamicIsland()
-    }
-
-    function scheduleDynamicIslandUpdate() {
-        dynamicIslandDebounce.restart()
-    }
-
-    function updateDynamicIsland() {
-        if (!window.liveActivityRef) return
-        if (!appState.connected) {
-            window.liveActivityRef.end()
-            return
-        }
-
-        // For YSF/FCS, data2 holds the source callsign and data1 holds the gateway
-        var isYsfFamily = (appState.mode === "YSF" || appState.mode === "FCS")
-        var rawRxCall = isYsfFamily ? (appState.data2 || appState.data1 || "") : (appState.data1 || "")
-        var rxCallsign = rawRxCall.trim()
-        var activeTg = (appState.data3 && appState.data3 !== "") ? appState.data3.trim()
-                       : ((appState.dmrtgid && appState.dmrtgid !== "") ? appState.dmrtgid.trim() : "")
-        var hostLabel = appState.selectedHost || appState.host || ""
-
-        var mode = "IDLE"
-        var callsign = ""
-        var handle = ""
-        var country = ""
-        var tgid = activeTg
-
-        if (appState.txActive) {
-            mode = "TX"
-            callsign = (appState.callsign && appState.callsign !== "") ? appState.callsign : "ON AIR"
-            handle = appState.mode ? (appState.mode + " • Transmitting") : "Transmitting"
-            country = hostLabel
-            tgid = (appState.dmrtgid && appState.dmrtgid !== "") ? appState.dmrtgid : activeTg
-        } else if (rxCallsign !== "") {
-            mode = "RX"
-            callsign = rxCallsign
-            handle = appState.fetchedFirstName || (appState.mode === "DMR" && appState.data2 ? ("ID " + appState.data2) : "")
-            country = appState.fetchedCountry || hostLabel
-            tgid = activeTg
-        } else {
-            // Connected standby state
-            mode = "IDLE"
-            callsign = appState.mode || "Standby"
-            handle = hostLabel !== "" ? hostLabel : "Listening…"
-            country = appState.callsign || ""
-            tgid = activeTg
-        }
-
-        window.liveActivityRef.startOrUpdate(mode, callsign, handle, country, tgid)
-    }
-
-    // Update live activity from app state changes (using CFRunLoop-backed Timer so background updates fire reliably)
-    Connections {
-        target: appState
-        function onConnectedChanged() { window.updateDynamicIsland() }
-        function onTxActiveChanged() { window.updateDynamicIsland() }
-        function onData1Changed() { window.scheduleDynamicIslandUpdate() }
-        function onData2Changed() { window.scheduleDynamicIslandUpdate() }
-        function onData3Changed() { window.scheduleDynamicIslandUpdate() }
-        function onFetchedFirstNameChanged() { window.scheduleDynamicIslandUpdate() }
-        function onFetchedCountryChanged() { window.scheduleDynamicIslandUpdate() }
-    }
-
     // ─────────────────────────────────────────────────────────
     // NAVIGATION DRAWER (modal on phones, docked sidebar on wide screens)
     // ─────────────────────────────────────────────────────────
@@ -2813,10 +2672,7 @@ ApplicationWindow {
                                 id: drawerLogo
                                 anchors.fill: parent
                                 anchors.margins: 4
-                                readonly property bool m8nlrBuild: Qt.platform.os === "android" || Qt.platform.os === "windows"
-                                source: m8nlrBuild
-                                        ? "qrc:/DroidStar/images/droidstar_android.png"
-                                        : "qrc:/DroidStar/images/droidstar.png"
+                                source: "qrc:/DroidStar/images/droidstar_android.png"
                                 sourceSize.width: 128
                                 sourceSize.height: 128
                                 fillMode: Image.PreserveAspectFit
@@ -2826,9 +2682,7 @@ ApplicationWindow {
                                 onStatusChanged: {
                                     // Dev/build fallback: if QRC is missing, try relative file (keeps UI usable).
                                     if (status === Image.Error) {
-                                        source = m8nlrBuild
-                                                 ? Qt.resolvedUrl("../images/droidstar_android.png")
-                                                 : Qt.resolvedUrl("../images/droidstar.png")
+                                        source = Qt.resolvedUrl("../images/droidstar_android.png")
                                     }
                                 }
                             }
@@ -2887,21 +2741,6 @@ ApplicationWindow {
 
                 Item { Layout.fillHeight: true; Layout.minimumHeight: 8 }
 
-                Label {
-                    visible: !window.isWindows && Qt.platform.os !== "android"
-                    Layout.fillWidth: true
-                    horizontalAlignment: Text.AlignHCenter
-                    text: qsTr("Made with \u2665  VU3LVO")
-                    color: t.textMuted
-                    font.pixelSize: 12
-                    wrapMode: Text.WordWrap
-                }
-
-                DonateButtons {
-                    visible: !window.isWindows && Qt.platform.os !== "android"
-                    Layout.fillWidth: true
-                    buttonHeight: drawerColumn.compactMenu ? 40 : 46
-                }
             }
         }
     }
@@ -3162,8 +3001,7 @@ ApplicationWindow {
         z: 10000
         active: appState.txActive
         animate: Qt.application.state === Qt.ApplicationActive
-        // Follow the rounded display corners on iPhone/iPad (home-indicator devices)
-        radius: (Qt.platform.os === "ios" && safeAreaObj.bottom > 0) ? (Math.min(window.width, window.height) < 600 ? 44 : 18) : 0
+        radius: 0
     }
 
     AuthCheckSheet {
@@ -3335,7 +3173,7 @@ ApplicationWindow {
                 NumberAnimation { target: splashCenterScale; property: "yScale"; from: 0.92; to: 1.0; duration: 480; easing.type: Easing.OutBack }
             }
 
-            // Full Horizontal Logo (Droidstar DMR by VU3LVO) with shimmer sweep
+            // Full Horizontal Logo with shimmer sweep
             Item {
                 id: logoContainer
                 readonly property real logoW: Math.min(splashHeroCol.width, 320)
@@ -3348,10 +3186,7 @@ ApplicationWindow {
                 Image {
                     id: splashFullLogo
                     anchors.fill: parent
-                    readonly property bool m8nlrBuild: Qt.platform.os === "android" || Qt.platform.os === "windows"
-                    source: m8nlrBuild
-                            ? "qrc:/DroidStar/images/droidstar_android_logo.png"
-                            : "qrc:/DroidStar/images/droidstar_logo.png"
+                    source: "qrc:/DroidStar/images/droidstar_android_logo.png"
                     sourceSize.width: 1024
                     sourceSize.height: 341
                     fillMode: Image.PreserveAspectFit
@@ -3359,9 +3194,7 @@ ApplicationWindow {
                     mipmap: true
                     onStatusChanged: {
                         if (status === Image.Error) {
-                            source = m8nlrBuild
-                                     ? Qt.resolvedUrl("../images/droidstar_android_logo.png")
-                                     : Qt.resolvedUrl("../images/droidstar_logo.png")
+                            source = Qt.resolvedUrl("../images/droidstar_android_logo.png")
                         }
                     }
                 }
@@ -3508,9 +3341,7 @@ ApplicationWindow {
                 text: {
                     if (!window.initialized)
                         return qsTr("Initializing Digital Voice Engine…")
-                    return (Qt.platform.os === "android" || window.isWindows)
-                           ? qsTr("Ready • 73 de M8NLR")
-                           : qsTr("Ready • 73 de VU3LVO")
+                    return qsTr("Ready • 73 de M8NLR")
                 }
                 font.pixelSize: t.fsCaption
                 color: t.textMuted
@@ -3536,7 +3367,6 @@ ApplicationWindow {
                 if (window.droidstar) window.initializeFromBackend()
                 return
             }
-            window.refreshSafeArea()
             stop()
             preloadTimer.start()
         }
@@ -3546,8 +3376,6 @@ ApplicationWindow {
         id: preloadTimer
         interval: 600
         onTriggered: {
-            // UIKit may report zero insets until the first layout pass completes.
-            window.refreshSafeArea()
             // Only Settings is warmed: QSO and Nets build their models on first visit instead of
             // competing with the first interactive seconds on older devices.
             window._markVisited("settings")

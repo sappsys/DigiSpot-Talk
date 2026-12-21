@@ -828,13 +828,6 @@ Page {
                 wrapMode: Text.WrapAnywhere
                 color: t.text
             }
-            AppButton {
-                Layout.fillWidth: true
-                text: qsTr("Share")
-                glyph: "\uf064"
-                tone: "primary"
-                onClicked: page.logHandlerRef.shareFile()
-            }
         }
     }
 

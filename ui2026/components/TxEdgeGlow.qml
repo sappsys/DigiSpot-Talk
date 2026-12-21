@@ -18,7 +18,7 @@
 import QtQuick
 import QtQuick.Shapes
 
-// Siri-style running red light around the window edge while transmitting, over a faint glass rim.
+// Running red light around the window edge while transmitting, over a faint glass rim.
 // Cost: ring geometry is built once per size; each frame only two shared gradient angles change
 // (no re-triangulation, no offscreen layers or blur). The animation stops when hidden or backgrounded.
 Item {

@@ -25,7 +25,6 @@
 // seal() turns a secret into a token that is safe to keep in the settings file:
 //   Android  "ak1:<base64>"  AES-256-GCM with a non-exportable Android Keystore key
 //   Windows  "dp1:<base64>"  DPAPI (CryptProtectData), bound to the Windows user
-//   Apple    "kc1:"          the secret itself lives in the Keychain under `name`
 // Elsewhere isAvailable() is false and callers keep their plaintext fallback.
 //
 // Tokens are bound to this device / user. They do not survive a move to another device,

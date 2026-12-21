@@ -33,15 +33,7 @@ static qint64 captureMonotonicMs()
     return t.elapsed();
 }
 
-#ifdef Q_OS_IOS
-#include "AudioSessionManager.h"
-#endif
 
-#if defined (Q_OS_MACOS) || defined(Q_OS_IOS)
-#define MACHAK 1
-#else
-#define MACHAK 0
-#endif
 
 namespace {
 std::atomic<bool> s_enhancerSettingsLoaded { false };
@@ -52,7 +44,6 @@ std::atomic<bool> s_externalMicActive { false };
 std::atomic<int>  s_globalNoiseMode { static_cast<int>(AudioEnhancer::NoiseNeural) };
 std::atomic<bool> s_globalHdUpscale { true };
 std::atomic<bool> s_globalTxEnhance { false };
-std::atomic<bool> s_globalVoiceIsolation { false };
 std::atomic<bool> s_globalRxClean { false };
 std::atomic<float> s_globalSpkPreampDb { 6.0f };
 std::atomic<int> s_globalRxJitterMs { 200 };
@@ -75,11 +66,7 @@ bool detectExternalMic(const QString &selectedName, const QString &devDesc, cons
     const bool labeled = looksLikeExternalMicLabel(selectedName)
         || looksLikeExternalMicLabel(devDesc)
         || looksLikeExternalMicLabel(devId);
-#ifdef Q_OS_IOS
-    return labeled || isIOSExternalMicActive();
-#else
     return labeled;
-#endif
 }
 
 void ensureEnhancerSettingsLoaded()
@@ -92,7 +79,6 @@ void ensureEnhancerSettingsLoaded()
     const int nrMode = std::clamp(settings.value(QStringLiteral("AUDIO_NR_MODE"), static_cast<int>(AudioEnhancer::NoiseNeural)).toInt(), 0, 2);
     const bool hdOn = settings.value(QStringLiteral("AUDIO_HD_UPSCALE"), true).toBool();
     const bool txOn = settings.value(QStringLiteral("AUDIO_TX_ENHANCE"), false).toBool();
-    const bool viOn = settings.value(QStringLiteral("AUDIO_VOICE_ISOLATION"), false).toBool();
     const bool rxCleanOn = settings.value(QStringLiteral("AUDIO_RX_CLEAN"), false).toBool();
     const float preampDb = std::clamp(settings.value(QStringLiteral("AUDIO_SPK_PREAMP_DB"), 6.0f).toFloat(), 0.0f, 24.0f);
     const int rxJitterMs = std::clamp(
@@ -102,7 +88,6 @@ void ensureEnhancerSettingsLoaded()
     settings.setValue(QStringLiteral("AUDIO_NR_MODE"), nrMode);
     settings.setValue(QStringLiteral("AUDIO_HD_UPSCALE"), hdOn);
     settings.setValue(QStringLiteral("AUDIO_TX_ENHANCE"), txOn);
-    settings.setValue(QStringLiteral("AUDIO_VOICE_ISOLATION"), viOn);
     settings.setValue(QStringLiteral("AUDIO_RX_CLEAN"), rxCleanOn);
     settings.setValue(QStringLiteral("AUDIO_SPK_PREAMP_DB"), preampDb);
     settings.setValue(QStringLiteral("AUDIO_RX_JITTER_MS"), rxJitterMs);
@@ -110,7 +95,6 @@ void ensureEnhancerSettingsLoaded()
     s_savedUserNoiseMode.store(nrMode, std::memory_order_relaxed);
     s_savedUserHdUpscale.store(hdOn, std::memory_order_relaxed);
     s_savedUserTxEnhance.store(txOn, std::memory_order_relaxed);
-    s_globalVoiceIsolation.store(viOn, std::memory_order_relaxed);
     s_globalRxClean.store(rxCleanOn, std::memory_order_relaxed);
     s_globalSpkPreampDb.store(preampDb, std::memory_order_relaxed);
     s_globalRxJitterMs.store(rxJitterMs, std::memory_order_relaxed);
@@ -118,21 +102,17 @@ void ensureEnhancerSettingsLoaded()
     s_globalNoiseMode.store(nrMode, std::memory_order_relaxed);
     s_globalHdUpscale.store(hdOn, std::memory_order_relaxed);
     s_globalTxEnhance.store(txOn, std::memory_order_relaxed);
-#ifdef Q_OS_IOS
-    setAppleVoiceIsolationEnabled(viOn);
-#endif
     AudioEnhancer::warmUpBundledNeuralModel();
 }
 } // namespace
 
-void AudioEngine::loadSavedUserTxSettings(int nrMode, bool hdOn, bool txOn, bool viOn)
+void AudioEngine::loadSavedUserTxSettings(int nrMode, bool hdOn, bool txOn)
 {
     ensureEnhancerSettingsLoaded();
     const int clampedNr = std::clamp(nrMode, 0, 2);
     s_savedUserNoiseMode.store(clampedNr, std::memory_order_relaxed);
     s_savedUserHdUpscale.store(hdOn, std::memory_order_relaxed);
     s_savedUserTxEnhance.store(txOn, std::memory_order_relaxed);
-    s_globalVoiceIsolation.store(viOn, std::memory_order_relaxed);
 
     s_globalNoiseMode.store(clampedNr, std::memory_order_relaxed);
     s_globalHdUpscale.store(hdOn, std::memory_order_relaxed);
@@ -222,21 +202,6 @@ bool AudioEngine::globalTxEnhance()
 {
     ensureEnhancerSettingsLoaded();
     return s_globalTxEnhance.load(std::memory_order_relaxed);
-}
-
-void AudioEngine::setGlobalVoiceIsolation(bool enabled)
-{
-    ensureEnhancerSettingsLoaded();
-    s_globalVoiceIsolation.store(enabled, std::memory_order_relaxed);
-#ifdef Q_OS_IOS
-    setAppleVoiceIsolationEnabled(enabled);
-#endif
-}
-
-bool AudioEngine::globalVoiceIsolation()
-{
-    ensureEnhancerSettingsLoaded();
-    return s_globalVoiceIsolation.load(std::memory_order_relaxed);
 }
 
 void AudioEngine::setGlobalRxClean(bool enabled)
@@ -564,16 +529,10 @@ void AudioEngine::initPlaybackSink()
     format.setChannelCount(1);
     format.setSampleFormat(QAudioFormat::Int16);
 
-    if (MACHAK || !device.isFormatSupported(format)) {
+    if (!device.isFormatSupported(format)) {
         QAudioFormat preferred = device.preferredFormat();
-#ifdef Q_OS_IOS
-        const int activeRate = static_cast<int>(lrint(getActiveAudioSampleRate()));
-        if (activeRate >= 8000) {
-            preferred.setSampleRate(activeRate);
-        }
-#endif
         QAudioFormat candidate = preferred;
-        // Preserve preferred stereo channel count (2 channels on iOS/macOS) so CoreAudio RemoteIO
+        // Preserve preferred stereo channel count so the device
         // drives both Left and Right hardware speaker channels at full 0 dBFS scale without applying
         // mono-to-stereo pan-law attenuation (-3 to -6 dB).
         candidate.setChannelCount(std::max(1, preferred.channelCount()));
@@ -650,26 +609,9 @@ void AudioEngine::initCaptureSource()
     format.setSampleFormat(QAudioFormat::Int16);
 
     int sr = 8000;
-    if (MACHAK) {
-        sr = device.preferredFormat().sampleRate();
-#ifdef Q_OS_IOS
-        const int activeRate = static_cast<int>(lrint(getActiveAudioSampleRate()));
-        if (activeRate >= 8000) {
-            sr = activeRate;
-        }
-#endif
-        if (sr <= 0) sr = 48000;
-        m_srm = static_cast<float>(sr) / 8000.0f;
-    }
     format.setSampleRate(sr);
     if (!device.isFormatSupported(format)) {
         QAudioFormat candidate = device.preferredFormat();
-#ifdef Q_OS_IOS
-        const int activeRate = static_cast<int>(lrint(getActiveAudioSampleRate()));
-        if (activeRate >= 8000) {
-            candidate.setSampleRate(activeRate);
-        }
-#endif
         candidate.setChannelCount(1);
         candidate.setSampleFormat(QAudioFormat::Int16);
         if (device.isFormatSupported(candidate)) {
@@ -721,34 +663,17 @@ void AudioEngine::initCaptureSource()
 
 void AudioEngine::init()
 {
-#ifdef Q_OS_IOS
-    prepareAudioForCapture();
-#endif
     initPlaybackSink();
     initCaptureSource();
-#ifdef Q_OS_IOS
-    const uint32_t gen = getAudioRouteGeneration();
-    m_lastPlayRouteGen = gen;
-    m_lastCapRouteGen = gen;
-#endif
     emit audioDeviceListChanged();
 }
 
 void AudioEngine::start_capture()
 {
     m_audioinq.clear();
-#ifdef Q_OS_IOS
-    prepareAudioForCapture();
-    const uint32_t currentGen = getAudioRouteGeneration();
-    if (m_in == nullptr || currentGen != m_lastCapRouteGen) {
-        initCaptureSource();
-        m_lastCapRouteGen = currentGen;
-    }
-#else
     if (m_in == nullptr) {
         initCaptureSource();
     }
-#endif
     // QAudioSource::start() resets first, which blocks forever on a source whose callbacks died.
     if (captureSourceLooksDead()) {
         reapCaptureSource();
@@ -757,9 +682,6 @@ void AudioEngine::start_capture()
 
     if (m_in != nullptr) {
         m_lastCaptureCallbackMs = captureMonotonicMs();
-#ifdef Q_OS_IOS
-        m_captureIoGen = getAudioIOInvalidationGeneration();
-#endif
         m_indev = m_in->start();
         if (m_indev != nullptr) {
             m_captureDeviceRate = (m_in->format().sampleRate() > 0) ? m_in->format().sampleRate() : m_captureDeviceRate;
@@ -787,21 +709,9 @@ bool AudioEngine::captureSourceLooksDead() const
         return false;
     }
     const qint64 quietMs = captureMonotonicMs() - m_lastCaptureCallbackMs;
-#if defined(Q_OS_IOS)
-    // iOS stopped or destroyed our units (interruption / media services reset) since capture started.
-    if (getAudioIOInvalidationGeneration() != m_captureIoGen && quietMs > 120) {
-        return true;
-    }
-#endif
-#if defined(Q_OS_IOS) || defined(Q_OS_MACOS)
-    // A live input unit calls back every few ms; two seconds of silence while "running" means the
-    // unit was stopped underneath Qt. Long enough that a Bluetooth route renegotiation never trips it.
-    return quietMs > 2000;
-#else
     // Other Qt audio backends do not block in stop()/reset().
     Q_UNUSED(quietMs);
     return false;
-#endif
 }
 
 void AudioEngine::reapCaptureSource()
@@ -844,9 +754,6 @@ void AudioEngine::stop_capture()
             }
         }
     }
-#ifdef Q_OS_IOS
-    finishAudioCapture();
-#endif
 }
 
 void AudioEngine::close_draining_over()
@@ -884,19 +791,9 @@ void AudioEngine::start_playback_sink()
 {
     // Opens / restarts the sink only. Internal re-init paths (route change, stalled sink,
     // device change) use this so they never start or end a QSO Replay over.
-#ifdef Q_OS_IOS
-    const int activeRate = static_cast<int>(lrint(getActiveAudioSampleRate()));
-    const uint32_t currentGen = getAudioRouteGeneration();
-    if (m_out == nullptr || currentGen != m_lastPlayRouteGen ||
-        (activeRate >= 8000 && std::abs(activeRate - m_playbackDeviceRate) > 100)) {
-        initPlaybackSink();
-        m_lastPlayRouteGen = currentGen;
-    }
-#else
     if (m_out == nullptr) {
         initPlaybackSink();
     }
-#endif
 
     if (m_out != nullptr) {
         if (m_outdev == nullptr || m_out->state() == QAudio::StoppedState ||
@@ -920,10 +817,6 @@ void AudioEngine::start_playback_sink()
             m_aout_max_buf_idx = 0;
             m_consecutiveWriteFailures = 0;
             m_outdev = m_out->start();
-#ifdef Q_OS_IOS
-            // Restore PlayAndRecord session after QDarwinAudioSink::open() resets category
-            ensureSpeakerRoute();
-#endif
             // Jitter prefill: prime the sink with 60 ms of silence so the hardware never starves
             // when a network packet arrives a frame or two late (each starvation was a 40-90 ms
             // digital-zero hole plus a broadband click in the measured output).
@@ -1141,20 +1034,11 @@ void AudioEngine::input_data_received()
 
 void AudioEngine::ensurePlaybackRunning()
 {
-#ifdef Q_OS_IOS
-    const uint32_t currentGen = getAudioRouteGeneration();
-    if (m_out == nullptr || currentGen != m_lastPlayRouteGen || m_outdev == nullptr ||
-        m_out->state() == QAudio::StoppedState || m_out->state() == QAudio::SuspendedState ||
-        m_out->error() == QAudio::FatalError) {
-        start_playback_sink();
-    }
-#else
     if (m_out == nullptr || m_outdev == nullptr ||
         m_out->state() == QAudio::StoppedState || m_out->state() == QAudio::SuspendedState ||
         m_out->error() == QAudio::FatalError) {
         start_playback_sink();
     }
-#endif
 }
 
 void AudioEngine::write(int16_t *pcm, size_t s)
@@ -1408,9 +1292,6 @@ void AudioEngine::playPcm8kToDevice(const int16_t *pcm, size_t s)
                     qWarning() << "AudioEngine::playPcm8kToDevice detected stalled QAudioSink; reinitializing playback sink";
                     m_lastSinkRebuildMs = nowMs;
                     ++m_sinkRebuildCount;
-#ifdef Q_OS_IOS
-                    ensureSpeakerRoute();
-#endif
                     initPlaybackSink();
                     start_playback_sink();
                 }
@@ -1633,15 +1514,10 @@ void AudioEngine::process_audio(int16_t *pcm, size_t s)
 QString AudioEngine::getFriendlyName(const QString& deviceIdentifier) {
     if (deviceIdentifier == "default" || deviceIdentifier == "OS Default") {
         return "System Default";
-    } else if (deviceIdentifier.contains("com.apple.airpods", Qt::CaseInsensitive) ||
-               deviceIdentifier.contains("AirPods", Qt::CaseInsensitive)) {
+    } else if (deviceIdentifier.contains("AirPods", Qt::CaseInsensitive)) {
         return "AirPods";
     } else if (deviceIdentifier.contains("Bluetooth", Qt::CaseInsensitive)) {
         return "Bluetooth Device";
-    } else if (deviceIdentifier.contains("com.apple.avfoundation.avcapturedevice.built-in_audio")) {
-        return "Built-in Microphone";
-    } else if (deviceIdentifier.contains("com.apple.avfoundation.avcapturedevice.external_microphone")) {
-        return "External Microphone";
     } else {
         return deviceIdentifier;
     }
@@ -1701,11 +1577,6 @@ void AudioEngine::handleStateChanged(QAudio::State newState)
 
     case QAudio::IdleState:
         qDebug() << "AudioOut state idle";
-#ifdef Q_OS_IOS
-        if (isAppInBackground()) {
-            renewBackgroundTask();
-        }
-#endif
         break;
 
     case QAudio::StoppedState:

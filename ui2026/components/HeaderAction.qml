@@ -35,7 +35,7 @@ ToolButton {
     leftPadding: showLabel ? 10 : 8
     rightPadding: showLabel ? 12 : 8
 
-    hoverEnabled: Qt.platform.os !== "ios" && Qt.platform.os !== "android"
+    hoverEnabled: Qt.platform.os !== "android"
     Accessible.name: label
     ToolTip.visible: hoverEnabled && hovered && !showLabel && label !== ""
     ToolTip.text: label

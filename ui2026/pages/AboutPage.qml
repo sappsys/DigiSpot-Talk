@@ -32,7 +32,6 @@ Page {
     property Component headerActions: null
     readonly property bool androidBuild: Qt.platform.os === "android"
     readonly property bool windowsBuild: Qt.platform.os === "windows"
-    readonly property bool m8nlrBuild: androidBuild || windowsBuild
 
     Tokens { id: t }
 
@@ -82,7 +81,7 @@ Page {
 
     Connections {
         target: page.droidstarRef
-        enabled: page.m8nlrBuild && !!page.droidstarRef
+        enabled: !!page.droidstarRef
         function onConfig_transfer(result, detail) {
             settingsDetail.text = detail || ""
             settingsDetail.warning = (result === "failed")
@@ -113,9 +112,7 @@ Page {
                     Image {
                         id: aboutWhiteLogo
                         readonly property real targetW: Math.min(Math.max(180, parent.width - 24), 260)
-                        source: page.m8nlrBuild
-                                ? "qrc:/DroidStar/images/droidstar_android_logo_white.png"
-                                : "qrc:/DroidStar/images/droidstar_logo_white.png"
+                        source: "qrc:/DroidStar/images/droidstar_android_logo_white.png"
                         sourceSize.width: 684
                         sourceSize.height: 228
                         Layout.preferredWidth: targetW
@@ -127,9 +124,7 @@ Page {
                         asynchronous: true
                         onStatusChanged: {
                             if (status === Image.Error) {
-                                source = page.m8nlrBuild
-                                         ? Qt.resolvedUrl("../../images/droidstar_android_logo_white.png")
-                                         : Qt.resolvedUrl("../../images/droidstar_logo_white.png")
+                                source = Qt.resolvedUrl("../../images/droidstar_android_logo_white.png")
                             }
                         }
                     }
@@ -139,13 +134,13 @@ Page {
                             if (page.buildVer === "") {
                                 if (page.androidBuild) return qsTr("Android build")
                                 if (page.windowsBuild) return qsTr("Windows build")
-                                return qsTr("iOS build")
+                                return qsTr("Desktop build")
                             }
                             if (page.androidBuild)
                                 return qsTr("Android build - V%1").arg(page.buildVer)
                             if (page.windowsBuild)
                                 return qsTr("Windows build - V%1").arg(page.buildVer)
-                            return qsTr("iOS build - V%1").arg(page.buildVer)
+                            return qsTr("Desktop build - V%1").arg(page.buildVer)
                         }
                         font.pixelSize: t.fsBody
                         color: t.text
@@ -213,7 +208,6 @@ Page {
             }
 
             AppCard {
-                visible: page.m8nlrBuild
                 Layout.fillWidth: true
                 ColumnLayout {
                     anchors.fill: parent
@@ -274,22 +268,9 @@ Page {
                         color: t.text
                         opacity: 0.9
                         lineHeight: 1.3
-                        text: page.m8nlrBuild
-                              ? qsTr("Original Copyright (C) 2019-2021 Doug McLain AD8DP\n\n" +
+                        text: qsTr("Original Copyright (C) 2019-2021 Doug McLain AD8DP\n\n" +
                                      "Upstream Copyright (C) 2024 Rohith Namboothiri VU3LVO\n\n" +
                                      "Modification Copyright (C) 2026 M8NLR\n\n" +
-                                     "This program is free software: you can redistribute it and/or modify " +
-                                     "it under the terms of the GNU General Public License as published by " +
-                                     "the Free Software Foundation, either version 3 of the License, or " +
-                                     "(at your option) any later version.\n\n" +
-                                     "This program is distributed in the hope that it will be useful, " +
-                                     "but WITHOUT ANY WARRANTY; without even the implied warranty of " +
-                                     "MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the " +
-                                     "GNU General Public License for more details.\n\n" +
-                                     "You should have received a copy of the GNU General Public License " +
-                                     "along with this program. If not, see https://www.gnu.org/licenses/.")
-                              : qsTr("Original Copyright (C) 2019-2021 Doug McLain AD8DP\n\n" +
-                                     "Modification Copyright (C) 2024 Rohith Namboothiri VU3LVO\n\n" +
                                      "This program is free software: you can redistribute it and/or modify " +
                                      "it under the terms of the GNU General Public License as published by " +
                                      "the Free Software Foundation, either version 3 of the License, or " +
@@ -331,33 +312,8 @@ Page {
                                 return qsTr("This Android version is made by M8NLR and is available for public release. It tracks the upstream DroidStar work of Rohith Namboothiri VU3LVO, based on the original app by Doug McLain AD8DP.")
                             if (page.windowsBuild)
                                 return qsTr("This Windows version is made by M8NLR and is available for public release. It uses the same app UI as the Android line, with USB AMBE and MMDVM dongle support from the original DroidStar desktop path, tracking upstream work by Rohith Namboothiri VU3LVO and Doug McLain AD8DP.")
-                            return qsTr("This customized iOS version, built and distributed by VU3LVO, is specifically designed for use by a select group and is not intended for public use at the moment.")
+                            return qsTr("This version is made by M8NLR. It tracks the upstream DroidStar work of Rohith Namboothiri VU3LVO, based on the original app by Doug McLain AD8DP.")
                         }
-                    }
-                }
-            }
-
-            AppCard {
-                visible: !page.m8nlrBuild
-                Layout.fillWidth: true
-                ColumnLayout {
-                    anchors.fill: parent
-                    spacing: 12
-
-                    Label { text: qsTr("Support the Project"); font.pixelSize: 15; font.bold: true; color: t.text }
-
-                    Label {
-                        Layout.fillWidth: true
-                        wrapMode: Text.WordWrap
-                        font.pixelSize: t.fsSmall
-                        color: t.textMuted
-                        text: qsTr("If you find this app useful, please consider supporting the development.")
-                    }
-
-                    DonateButtons {
-                        Layout.fillWidth: true
-                        buttonHeight: 52
-                        fontSize: 15
                     }
                 }
             }
@@ -371,20 +327,10 @@ Page {
                     Label { text: qsTr("Project Links"); font.pixelSize: 15; font.bold: true; color: t.text }
 
                     AppButton {
-                        visible: !page.m8nlrBuild
-                        Layout.fillWidth: true
-                        text: qsTr("Visit Official Website")
-                        glyph: "\uf0ac"
-                        onClicked: Qt.openUrlExternally("https://vu3lvo.com/droidstar")
-                    }
-
-                    AppButton {
                         Layout.fillWidth: true
                         text: qsTr("GitHub Project Page")
                         glyph: "\uf09b"
-                        onClicked: Qt.openUrlExternally(page.m8nlrBuild
-                                                        ? "https://github.com/sappsys/DroidStar-Android"
-                                                        : "https://github.com/rohithzmoi/Droidstar-DMR")
+                        onClicked: Qt.openUrlExternally("https://github.com/sappsys/DroidStar-Android")
                     }
                 }
             }

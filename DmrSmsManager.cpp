@@ -7,7 +7,7 @@
 
 #include "DmrDataCodec.h"
 #include "droidstar.h"
-#include "ios_notifications.h"
+#include "platform_notifications.h"
 #include "vuidupdater.h"
 
 #include <QClipboard>
@@ -42,13 +42,6 @@ void nativeSmsTapCallback(const char *threadId)
             s_smsManager->openThread(key);
         }
     }, Qt::QueuedConnection);
-}
-
-void nativeKeyboardHeightCallback(double heightPts)
-{
-    if (!s_smsManager)
-        return;
-    s_smsManager->updateNativeKeyboardHeight(heightPts);
 }
 
 void writeSnapshotToDisk(const QString &path, int nextId, const QVariantList &snapshot)
@@ -96,22 +89,7 @@ DmrSmsManager::DmrSmsManager(DroidStar *droidStar,
         connect(m_vuidUpdater, &VUIDUpdater::userLookupReady,
                 this, &DmrSmsManager::onUserLookupReady);
     }
-    ios_notifications_set_sms_tap_callback(nativeSmsTapCallback);
-    ios_keyboard_observer_init(nativeKeyboardHeightCallback);
-}
-
-void DmrSmsManager::updateNativeKeyboardHeight(double heightPts)
-{
-    const double clamped = std::max(0.0, heightPts);
-    if (qFuzzyCompare(m_keyboardHeight + 1.0, clamped + 1.0))
-        return;
-    m_keyboardHeight = clamped;
-    emit keyboardHeightChanged();
-}
-
-void DmrSmsManager::setChatKeyboardMode(bool active)
-{
-    ios_set_chat_keyboard_mode(active);
+    platform_notifications_set_sms_tap_callback(nativeSmsTapCallback);
 }
 
 DmrSmsManager::~DmrSmsManager()
@@ -752,7 +730,7 @@ void DmrSmsManager::onSmsReceived(uint32_t srcId, uint32_t dstId,
         m_vuidUpdater->fetchFirstNameFromAPI(srcId);
 
     if (QGuiApplication::applicationState() != Qt::ApplicationActive) {
-        ios_notifications_post_sms_alert(
+        platform_notifications_post_sms_alert(
             key, tr("DMR message from %1").arg(senderCall), previewFor(text));
     }
 }

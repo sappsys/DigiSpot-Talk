@@ -34,16 +34,8 @@
 #include <QStandardPaths>
 #include <QUrl>
 
-#include <atomic>
-
-#ifdef Q_OS_IOS
-#include "AudioSessionManager.h"
-#include "ios_ble_ptt.h"
-#endif
-
 namespace {
 
-std::atomic<PttButtonManager *> s_instance{nullptr};
 
 QElapsedTimer &monotonic()
 {
@@ -69,71 +61,6 @@ QString bleStateName(int st)
     return QString::fromLatin1(kBleStateNames[st]);
 }
 
-#ifdef Q_OS_IOS
-// ---- native callbacks: copy everything, hop to the GUI thread ----
-
-template <typename F>
-void post(F &&fn)
-{
-    PttButtonManager *inst = s_instance.load();
-    if (!inst) return;
-    // The receiver is the context object: Qt drops the call if the manager is gone before it runs.
-    QMetaObject::invokeMethod(inst, std::forward<F>(fn), Qt::QueuedConnection);
-}
-
-void cb_media(int kind)
-{
-    post([kind]() { if (auto *m = s_instance.load()) m->onMediaCommand(kind); });
-}
-
-void cb_state(int state)
-{
-    post([state]() { if (auto *m = s_instance.load()) m->onBleState(state); });
-}
-
-void cb_scan(const char *identifier, const char *name, int rssi, const char *services, const uint8_t *mfg, int mfgLen)
-{
-    const QString id = QString::fromUtf8(identifier ? identifier : "");
-    const QString nm = QString::fromUtf8(name ? name : "");
-    const QStringList svc = QString::fromUtf8(services ? services : "").split(',', Qt::SkipEmptyParts);
-    const QByteArray mf = (mfg && mfgLen > 0) ? QByteArray(reinterpret_cast<const char *>(mfg), mfgLen) : QByteArray();
-    post([=]() { if (auto *m = s_instance.load()) m->onBleScanResult(id, nm, rssi, svc, mf); });
-}
-
-void cb_connected(const char *identifier, const char *name)
-{
-    const QString id = QString::fromUtf8(identifier ? identifier : "");
-    const QString nm = QString::fromUtf8(name ? name : "");
-    post([=]() { if (auto *m = s_instance.load()) m->onBleConnected(id, nm); });
-}
-
-void cb_services(const char *identifier, const char *channels)
-{
-    const QString id = QString::fromUtf8(identifier ? identifier : "");
-    const QStringList ch = QString::fromUtf8(channels ? channels : "").split(',', Qt::SkipEmptyParts);
-    post([=]() { if (auto *m = s_instance.load()) m->onBleServicesReady(id, ch); });
-}
-
-void cb_connect_failed(const char *identifier, int err)
-{
-    const QString id = QString::fromUtf8(identifier ? identifier : "");
-    post([=]() { if (auto *m = s_instance.load()) m->onBleConnectFailed(id, err); });
-}
-
-void cb_disconnected(const char *identifier, int err)
-{
-    const QString id = QString::fromUtf8(identifier ? identifier : "");
-    post([=]() { if (auto *m = s_instance.load()) m->onBleDisconnected(id, err); });
-}
-
-void cb_notification(const char *identifier, const char *svc, const char *chr, const uint8_t *bytes, int len)
-{
-    const QString id = QString::fromUtf8(identifier ? identifier : "");
-    const QString channel = qs(ptt::makeChannel(svc ? svc : "", chr ? chr : ""));
-    const QByteArray value = (bytes && len > 0) ? QByteArray(reinterpret_cast<const char *>(bytes), len) : QByteArray();
-    post([=]() { if (auto *m = s_instance.load()) m->onBleNotification(id, channel, value); });
-}
-#endif
 
 bool isRejectedKey(int key)
 {
@@ -182,15 +109,6 @@ int keyModsMask(int mods)
 
 } // namespace
 
-// ============================================================ App Intents entry (Swift)
-
-extern "C" void ptt_intent_event(int kind)
-{
-    PttButtonManager *inst = s_instance.load();
-    if (!inst) return;
-    QMetaObject::invokeMethod(inst, [kind]() { if (auto *m = s_instance.load()) m->onIntentCommand(kind); }, Qt::QueuedConnection);
-}
-
 // ============================================================ PttKeyEventFilter
 
 PttKeyEventFilter::PttKeyEventFilter(PttButtonManager *owner)
@@ -214,7 +132,6 @@ bool PttKeyEventFilter::eventFilter(QObject *watched, QEvent *event)
 PttButtonManager::PttButtonManager(QObject *parent)
     : QObject(parent)
 {
-    s_instance.store(this);
 
     m_mediaMapping.channel = "media";
     m_mediaMapping.match = ptt::MatchMode::AnyValue;
@@ -246,27 +163,7 @@ PttButtonManager::PttButtonManager(QObject *parent)
         app->installEventFilter(m_keyFilter);
     }
 
-#ifdef Q_OS_IOS
-    DSBlePttCallbacks cbs;
-    cbs.state_changed = cb_state;
-    cbs.scan_result = cb_scan;
-    cbs.connected = cb_connected;
-    cbs.services_ready = cb_services;
-    cbs.connect_failed = cb_connect_failed;
-    cbs.disconnected = cb_disconnected;
-    cbs.notification = cb_notification;
-    ios_ble_ptt_init(&cbs);
-    setMediaButtonCallback(cb_media);
-    applyMediaTrackButtons();
-
-    // Permission was granted when the first button was added, so creating the central at launch
-    // is silent and arms the pending connections that let a sleeping button wake us.
-    bool anyBle = false;
-    for (const Device &d : m_devices) if (d.kind == ptt::Kind::Ble && d.enabled) anyBle = true;
-    if (anyBle) ensureBleCentral();
-#else
     m_bluetoothState = QStringLiteral("unsupported");
-#endif
 
     rebuildModel();
     updateStatusText();
@@ -283,24 +180,15 @@ PttButtonManager::~PttButtonManager()
         m_saveTimer.stop();
         saveNow();
     }
-#ifdef Q_OS_IOS
-    ios_ble_ptt_shutdown();              // synchronous: no native callback can fire after this
-    setMediaButtonCallback(nullptr);
-#endif
     if (m_keyFilter) {
         if (auto *app = QCoreApplication::instance()) app->removeEventFilter(m_keyFilter);
         m_keyFilter = nullptr;             // child of this; deleted with us
     }
-    s_instance.store(nullptr);
 }
 
 bool PttButtonManager::bleSupported() const
 {
-#ifdef Q_OS_IOS
-    return true;
-#else
     return false;
-#endif
 }
 
 // ------------------------------------------------------------ lookup
@@ -364,18 +252,6 @@ void PttButtonManager::setDeviceEnabled(const QString &id, bool on)
     if (!on) {
         handleAction(d, d->id, d->name, d->rt.forceRelease());
     }
-#ifdef Q_OS_IOS
-    if (d->kind == ptt::Kind::Ble) {
-        if (on) {
-            ensureBleCentral();
-            d->conn = Conn::Waiting;
-            bleConnect(d->id, true);
-        } else {
-            ios_ble_ptt_disconnect(d->id.toUtf8().constData());
-            d->conn = Conn::Off;
-        }
-    }
-#endif
     rebuildModel();
     updateStatusText();
     scheduleSave();
@@ -411,9 +287,6 @@ void PttButtonManager::forgetDevice(const QString &id)
         Device &d = m_devices[i];
         handleAction(&d, d.id, d.name, d.rt.forceRelease());
         if (m_add.active && m_add.id == id) cancelAdd();
-#ifdef Q_OS_IOS
-        if (d.kind == ptt::Kind::Ble) ios_ble_ptt_forget(id.toUtf8().constData());
-#endif
         m_devices.removeAt(i);
         rebuildModel();
         updateStatusText();
@@ -567,17 +440,6 @@ void PttButtonManager::onMediaCommand(int kind)
     handleAction(nullptr, QStringLiteral("media"), tr("Headset button"), a);
 }
 
-void PttButtonManager::onIntentCommand(int kind)
-{
-    if (kind == 1) {
-        onMediaCommand(1);
-        return;
-    }
-    ptt::RawEvent ev{nowMs(), "media", {0}};
-    const auto a = m_intentRt.feed(ev, m_mediaMapping, ptt::Effective::Toggle, ev.tMs);
-    handleAction(nullptr, QStringLiteral("action"), tr("Action Button"), a);
-}
-
 void PttButtonManager::setMediaTrackButtonsEnabled(bool on)
 {
     if (m_mediaTrackButtons == on) return;
@@ -589,9 +451,6 @@ void PttButtonManager::setMediaTrackButtonsEnabled(bool on)
 
 void PttButtonManager::applyMediaTrackButtons()
 {
-#ifdef Q_OS_IOS
-    setMediaTrackButtonsEnabled(m_mediaTrackButtons && m_mediaEnabled);
-#endif
 }
 
 // ------------------------------------------------------------ HID backend
@@ -689,7 +548,7 @@ void PttButtonManager::cancelKeyLearning()
 void PttButtonManager::onApplicationStateChanged(Qt::ApplicationState state)
 {
     if (state == Qt::ApplicationActive) return;
-    // iOS delivers no key events to a backgrounded app: never leave a keyboard hold keyed.
+    // A backgrounded app gets no key events: never leave a keyboard hold keyed.
     for (Device &d : m_devices) {
         if (d.kind == ptt::Kind::Hid && d.rt.pressed()) handleAction(&d, d.id, d.name, d.rt.forceRelease());
     }
@@ -700,36 +559,16 @@ void PttButtonManager::onApplicationStateChanged(Qt::ApplicationState state)
 
 void PttButtonManager::ensureBleCentral()
 {
-#ifdef Q_OS_IOS
-    m_centralRequested = true;
-    ios_ble_ptt_ensure_central();
-#endif
 }
 
 void PttButtonManager::bleConnect(const QString &id, bool keepAlive)
 {
-#ifdef Q_OS_IOS
-    ios_ble_ptt_connect(id.toUtf8().constData(), keepAlive);
-#else
     Q_UNUSED(id); Q_UNUSED(keepAlive);
-#endif
 }
 
 void PttButtonManager::bleSubscribeMapping(const Device &d)
 {
-#ifdef Q_OS_IOS
-    const QString ch = qs(d.mapping.channel);
-    const qsizetype sep = ch.indexOf(':');
-    if (sep <= 0) return;
-    const QByteArray svc = ch.left(sep).toUtf8();
-    const QByteArray chr = ch.mid(sep + 1).toUtf8();
-    const QByteArray id = d.id.toUtf8();
-    ios_ble_ptt_subscribe(id.constData(), svc.constData(), chr.constData());
-    // A button that is still held after a wake-up reconnect reports its state on read.
-    ios_ble_ptt_read(id.constData(), svc.constData(), chr.constData());
-#else
     Q_UNUSED(d);
-#endif
 }
 
 void PttButtonManager::connectSavedBleDevices()
@@ -769,10 +608,6 @@ void PttButtonManager::onBleState(int state)
         }
     }
     updateBleAvailability();
-#ifdef Q_OS_IOS
-    // A scan requested while the central was still starting up is issued now.
-    if (m_scanning && name == QLatin1String("poweredOn")) ios_ble_ptt_start_scan();
-#endif
     rebuildModel();
     updateStatusText();
 }
@@ -834,25 +669,18 @@ void PttButtonManager::setScanning(bool on)
 
 void PttButtonManager::startScan()
 {
-    // Off-iOS the backend is a no-op; the flow itself stays usable for tests.
+    // Without a platform driver the backend is a no-op; the flow itself stays usable for tests.
     ensureBleCentral();
     m_scanEntries.clear();
     m_scanModel.clear();
     emit scanResultsChanged();
     setScanning(true);
     m_scanTimer.start();
-#ifdef Q_OS_IOS
-    // The central may still be coming up; onBleState re-issues the scan once powered on.
-    ios_ble_ptt_start_scan();
-#endif
 }
 
 void PttButtonManager::stopScan()
 {
     m_scanTimer.stop();
-#ifdef Q_OS_IOS
-    ios_ble_ptt_stop_scan();
-#endif
     setScanning(false);
 }
 
@@ -916,18 +744,7 @@ void PttButtonManager::cancelAdd()
     const QString id = m_add.id;
     const bool keep = findDevice(id) != nullptr;
     m_add = AddFlow();
-#ifdef Q_OS_IOS
-    ios_ble_ptt_unsubscribe_all(id.toUtf8().constData());
-    if (keep) {
-        if (Device *d = findDevice(id)) {
-            if (d->conn == Conn::Ready) bleSubscribeMapping(*d);
-        }
-    } else {
-        ios_ble_ptt_forget(id.toUtf8().constData());
-    }
-#else
     Q_UNUSED(keep);
-#endif
     setLearnState(QStringLiteral("idle"));
 }
 
@@ -961,18 +778,7 @@ void PttButtonManager::failAdd(const QString &reason)
     const QString id = m_add.id;
     const bool keep = findDevice(id) != nullptr;
     m_add = AddFlow();
-#ifdef Q_OS_IOS
-    if (!id.isEmpty()) {
-        ios_ble_ptt_unsubscribe_all(id.toUtf8().constData());
-        if (keep) {
-            if (Device *d = findDevice(id)) { if (d->conn == Conn::Ready) bleSubscribeMapping(*d); }
-        } else {
-            ios_ble_ptt_forget(id.toUtf8().constData());
-        }
-    }
-#else
     Q_UNUSED(keep);
-#endif
     QVariantMap r;
     r[QStringLiteral("ok")] = false;
     r[QStringLiteral("reason")] = reason;
@@ -1013,11 +819,6 @@ void PttButtonManager::completeAdd(const ptt::Mapping &mapping, const QString &s
     d->rt.reset();
     m_add = AddFlow();
 
-#ifdef Q_OS_IOS
-    ios_ble_ptt_unsubscribe_all(id.toUtf8().constData());
-    ios_ble_ptt_set_keep_alive(id.toUtf8().constData(), true);
-    bleSubscribeMapping(*d);
-#endif
 
     const QString savedName = d->name;
     // A click-only button while in hold mode: offer the mode switch right away (user is watching).
@@ -1087,9 +888,6 @@ void PttButtonManager::onBleServicesReady(const QString &id, const QStringList &
         setLearnProgress(tr("Hold the button for one second, release, then do it again"));
         setLearnState(QStringLiteral("learning"));
         m_learnTimer.start();
-#ifdef Q_OS_IOS
-        ios_ble_ptt_subscribe_all_candidates(id.toUtf8().constData());
-#endif
         return;
     }
 
@@ -1177,9 +975,6 @@ void PttButtonManager::setLearnProgress(const QString &text)
 
 void PttButtonManager::openBluetoothSettings()
 {
-#ifdef Q_OS_IOS
-    QDesktopServices::openUrl(QUrl(QStringLiteral("app-settings:")));
-#endif
 }
 
 // ------------------------------------------------------------ model / status

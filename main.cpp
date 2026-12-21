@@ -1,5 +1,5 @@
 #include <QtGlobal>
-#if defined(Q_OS_ANDROID) || defined(Q_OS_IOS)
+#ifdef Q_OS_ANDROID
 #include <QGuiApplication>
 #else
 #include <QApplication>
@@ -13,8 +13,6 @@
 #include <QSharedPointer>
 #include "vuidupdater.h"  // Include the new header
 #include "LogHandler.h"
-#include "AudioSessionManager.h"
-#include "LiveActivityQtBridge.h"
 #include "TranscriptionEngine.h"
 #include "NetReminderManager.h"
 #include "DmrSmsManager.h"
@@ -48,7 +46,7 @@ int main(int argc, char *argv[])
     if (!qEnvironmentVariableIsSet("DROIDSTAR_VERBOSE_LOG"))
         s_defaultMessageHandler = qInstallMessageHandler(releaseMessageHandler);
 #endif
-#if defined(Q_OS_ANDROID) || defined(Q_OS_IOS)
+#ifdef Q_OS_ANDROID
     QGuiApplication app(argc, argv);
 #else
     // QApplication so desktop settings export/restore can use native QFileDialog.
@@ -65,11 +63,7 @@ int main(int argc, char *argv[])
     // Use Material styling for a modern dark UI (Fusion defaults to a light palette).
     QQuickStyle::setStyle("Material");
     // QRC icon (registered via `DroidStar.pro` resources.files)
-#if defined(Q_OS_ANDROID) || defined(Q_OS_WIN)
     app.setWindowIcon(QIcon(":/DroidStar/images/droidstar_android.png"));
-#else
-    app.setWindowIcon(QIcon(":/DroidStar/images/droidstar.png"));
-#endif
 
     // Register DroidStar type
     qmlRegisterType<DroidStar>("org.dudetronics.droidstar", 1, 0, "DroidStar");
@@ -120,10 +114,6 @@ int main(int argc, char *argv[])
     engine.rootContext()->setContextProperty("logHandler", &logHandler);
     replayEngine.attachLogHandler(&logHandler);
     replayEngine.start();
-
-    // iOS Dynamic Island / Live Activity bridge (no-op on non-iOS)
-    LiveActivityQtBridge liveActivity;
-    engine.rootContext()->setContextProperty("liveActivity", &liveActivity);
 
 #ifdef USE_FLITE
     engine.rootContext()->setContextProperty("USE_FLITE", QVariant(true));

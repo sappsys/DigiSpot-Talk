@@ -14,7 +14,7 @@ err() { echo "check-versions: $*" >&2; fail=1; }
 echo "DroidStar.pro -> $ver (code $code)"
 
 # 1. DroidStar.pro must not carry a second, hand-written version.
-if grep -nE '^(win32|android|ios):.*(APP_VERSION|VERSION_NAME|VERSION_CODE|VERSION)[^_A-Z].*[0-9]+\.[0-9]+\.[0-9]+' DroidStar.pro; then
+if grep -nE '^(win32|android):.*(APP_VERSION|VERSION_NAME|VERSION_CODE|VERSION)[^_A-Z].*[0-9]+\.[0-9]+\.[0-9]+' DroidStar.pro; then
     err "hard-coded version literal in DroidStar.pro (derive it from DROIDSTAR_VERSION)"
 fi
 if grep -nE '^android:ANDROID_VERSION_CODE[[:space:]]*=[[:space:]]*[0-9]' DroidStar.pro; then

@@ -20,7 +20,7 @@
 #include <QFile>
 #include <QtEndian>
 
-// 16-bit PCM RIFF/WAV writer: non-iOS builds and the offline engine tests. The header is written
+// 16-bit PCM RIFF/WAV writer: all builds and the offline engine tests. The header is written
 // with placeholder sizes and patched on close().
 class ReplayWavWriter : public IReplayFileWriter
 {
@@ -117,8 +117,6 @@ std::unique_ptr<IReplayFileWriter> createWavReplayFileWriter()
     return std::make_unique<ReplayWavWriter>();
 }
 
-#ifndef Q_OS_IOS
 void replayPlatformPrepareDirectory(const QString &) {}
 void replayPlatformProtectFile(const QString &) {}
 bool replayPlatformStorageWritable() { return true; }
-#endif

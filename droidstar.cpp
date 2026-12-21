@@ -29,11 +29,6 @@
 #include <QPermissions>
 extern void android_start_radio_service();
 #endif
-#ifdef Q_OS_IOS
-#include "micpermission.h"
-#include "AudioSessionManager.h"
-#include "ios_live_activity.h"
-#endif
 #include <QStandardPaths>
 #include <QFile>
 #include <QFileInfo>
@@ -208,9 +203,6 @@ DroidStar::~DroidStar()
     stopHoselineSession();
     AudioEngine::setStateChangeCallback(nullptr);
     s_droidStarInstance = nullptr;
-#ifdef Q_OS_IOS
-    setAudioConnectionState(false, "", "");
-#endif
     // Tear the Mode down on its own thread (stops timers/audio/UDP) before the thread goes away.
     stop_mode_thread();
     // Host-file download threads are parented to this object; a QThread deleted while still
@@ -283,7 +275,6 @@ void DroidStar::discover_devices()
     m_modems.append("None");
     m_playbacks.append(m_audioEngine->discover_audio_devices(AUDIO_OUT));
     m_captures.append(m_audioEngine->discover_audio_devices(AUDIO_IN));
-#if !defined(Q_OS_IOS)
     QMap<QString, QString> l = SerialAMBE::discover_devices();
     QMap<QString, QString>::const_iterator i = l.constBegin();
 
@@ -293,7 +284,6 @@ void DroidStar::discover_devices()
         ++i;
     }
     emit update_devices();
-#endif
 }
 
 void DroidStar::download_file(QString f, bool u)
@@ -669,11 +659,6 @@ void DroidStar::process_connect()
         if (TranscriptionEngine *te = TranscriptionEngine::instance()) {
             te->onDisconnected();
         }
-#ifdef Q_OS_IOS
-        // Notify audio session manager of disconnection (clears Now Playing)
-        setAudioConnectionState(false, "", "");
-        ios_live_activity_end();
-#endif
         emit update_data();
         emit connect_status_changed(0);
         emit update_log("Disconnected");
@@ -682,11 +667,6 @@ void DroidStar::process_connect()
         if (TranscriptionEngine *te = TranscriptionEngine::instance()) {
             te->setUserCallsign(m_callsign);
         }
-#ifdef Q_OS_IOS
-        MicPermission::check_permission();
-        // Set up audio session EARLY so background mode is configured before audio starts.
-        setupAVAudioSession();
-#endif
         if(m_protocol == "REF"){
             m_refname = m_saved_refhost;
         }
@@ -1089,14 +1069,6 @@ void DroidStar::tune_to_talkgroup(const QString &tgid, bool isPrivate)
         m_data5.clear();
         m_data6.clear();
         m_outlevel = 0;
-#ifdef Q_OS_IOS
-        clearAudioRXState();
-        ios_live_activity_start_or_update("IDLE",
-                                          m_protocol.toUtf8().constData(),
-                                          m_refname.toUtf8().constData(),
-                                          m_callsign.toUtf8().constData(),
-                                          QString::number(newTg).toUtf8().constData());
-#endif
         emit update_data();
         return;
     }
@@ -1320,12 +1292,11 @@ void DroidStar::save_settings()
     m_settings->setValue("AUDIO_NR_MODE", AudioEngine::savedUserNoiseMode());
     m_settings->setValue("AUDIO_HD_UPSCALE", AudioEngine::savedUserHdUpscale());
     m_settings->setValue("AUDIO_TX_ENHANCE", AudioEngine::savedUserTxEnhance());
-    m_settings->setValue("AUDIO_VOICE_ISOLATION", AudioEngine::globalVoiceIsolation());
     m_settings->setValue("AUDIO_RX_CLEAN", AudioEngine::globalRxClean());
     m_settings->setValue("AUDIO_SPK_PREAMP_DB", AudioEngine::globalSpkPreampDb());
     m_settings->setValue("AUDIO_RX_JITTER_MS", AudioEngine::globalRxJitterMs());
 
-    // Force flush to disk so iOS reliably persists immediately.
+    // Force flush to disk so settings persist immediately.
     m_settings->sync();
 }
 
@@ -1432,20 +1403,18 @@ void DroidStar::process_settings()
     const int savedNr = std::clamp(m_settings->value("AUDIO_NR_MODE", 2).toInt(), 0, 2);
     const bool savedHd = m_settings->value("AUDIO_HD_UPSCALE", true).toBool();
     const bool savedTx = m_settings->value("AUDIO_TX_ENHANCE", false).toBool();
-    const bool savedVi = m_settings->value("AUDIO_VOICE_ISOLATION", false).toBool();
     const bool savedRxClean = m_settings->value("AUDIO_RX_CLEAN", false).toBool();
     const float savedPreampDb = std::clamp(m_settings->value("AUDIO_SPK_PREAMP_DB", 6.0f).toFloat(), 0.0f, 24.0f);
     const int savedRxJitterMs = std::clamp(
         m_settings->value("AUDIO_RX_JITTER_MS", AudioEngine::kRxJitterDefaultMs).toInt(),
         0, AudioEngine::kRxJitterMaxTargetMs);
-    AudioEngine::loadSavedUserTxSettings(savedNr, savedHd, savedTx, savedVi);
+    AudioEngine::loadSavedUserTxSettings(savedNr, savedHd, savedTx);
     AudioEngine::setGlobalRxClean(savedRxClean);
     AudioEngine::setGlobalSpkPreampDb(savedPreampDb);
     AudioEngine::setGlobalRxJitterMs(savedRxJitterMs);
     m_settings->setValue("AUDIO_NR_MODE", savedNr);
     m_settings->setValue("AUDIO_HD_UPSCALE", savedHd);
     m_settings->setValue("AUDIO_TX_ENHANCE", savedTx);
-    m_settings->setValue("AUDIO_VOICE_ISOLATION", savedVi);
     m_settings->setValue("AUDIO_RX_CLEAN", savedRxClean);
     m_settings->setValue("AUDIO_SPK_PREAMP_DB", savedPreampDb);
     m_settings->setValue("AUDIO_RX_JITTER_MS", savedRxJitterMs);
@@ -2223,10 +2192,6 @@ void DroidStar::update_data(Mode::MODEINFO info)
         if (TranscriptionEngine *te = TranscriptionEngine::instance()) {
             te->onDisconnected();
         }
-#ifdef Q_OS_IOS
-        setAudioConnectionState(false, "", "");
-        ios_live_activity_end();
-#endif
         emit update_data();
         emit update_log(m_errortxt);
         emit connect_status_changed(wasConnecting ? 5 : 0);
@@ -2252,16 +2217,6 @@ void DroidStar::update_data(Mode::MODEINFO info)
         if(m_urcall.isEmpty()) set_urcall("CQCQCQ");
         if(m_rptr1.isEmpty()) set_rptr1(m_callsign + " " + m_module);
         emit update_log("Connected to " + m_protocol + (m_odtpActive ? " (ODTP) " : " ") + m_refname + " " + m_host + ":" + QString::number(m_port));
-#ifdef Q_OS_IOS
-        // Notify audio session manager of connection (enables Now Playing & keep-alive)
-        setAudioConnectionState(true, m_refname.toUtf8().constData(), m_protocol.toUtf8().constData());
-        const QString initTg = m_dmr_destid ? QString::number(m_dmr_destid) : QString();
-        ios_live_activity_start_or_update("IDLE",
-                                          m_protocol.toUtf8().constData(),
-                                          m_refname.toUtf8().constData(),
-                                          m_callsign.toUtf8().constData(),
-                                          initTg.toUtf8().constData());
-#endif
 
         if(info.sw_vocoder_loaded){
             emit update_log("Vocoder plugin loaded");
@@ -2455,37 +2410,6 @@ void DroidStar::update_data(Mode::MODEINFO info)
         }
     }
 
-#ifdef Q_OS_IOS
-    const QString &activeRxCall = resolvedRxCall;
-    const QString activeTg = !m_data3.isEmpty() ? m_data3.trimmed()
-                             : (m_dmr_destid ? QString::number(m_dmr_destid) : QString());
-
-    if (info.stream_state == Mode::STREAM_IDLE || info.stream_state == Mode::STREAM_END || info.stream_state == Mode::STREAM_LOST) {
-        clearAudioRXState();
-        if (connect_status == Mode::CONNECTED_RW) {
-            ios_live_activity_start_or_update("IDLE",
-                                              m_protocol.toUtf8().constData(),
-                                              m_refname.toUtf8().constData(),
-                                              m_callsign.toUtf8().constData(),
-                                              activeTg.toUtf8().constData());
-        }
-    } else if (info.stream_state == Mode::TRANSMITTING || info.stream_state == Mode::TRANSMITTING_MODEM) {
-        ios_live_activity_start_or_update("TX",
-                                          m_callsign.toUtf8().constData(),
-                                          (m_protocol + " • Transmitting").toUtf8().constData(),
-                                          m_refname.toUtf8().constData(),
-                                          activeTg.toUtf8().constData());
-    } else if (!activeRxCall.isEmpty()) {
-        setAudioRXState(activeRxCall.toUtf8().constData(), "", "");
-        if (info.stream_state == Mode::STREAM_NEW) {
-            ios_live_activity_start_or_update("RX",
-                                              activeRxCall.toUtf8().constData(),
-                                              (m_protocol == "DMR" && !m_data2.isEmpty()) ? ("ID " + m_data2).toUtf8().constData() : "",
-                                              m_refname.toUtf8().constData(),
-                                              activeTg.toUtf8().constData());
-        }
-    }
-#endif
     
     emit update_data();
 }
@@ -2629,15 +2553,6 @@ void DroidStar::press_tx()
         m_autoTxPunchRunning = false;
         if (m_mode) m_mode->set_auto_tx_punch(false);
     }
-#ifdef Q_OS_IOS
-    setAudioTXState(true);
-    const QString tg = m_dmr_destid ? QString::number(m_dmr_destid) : m_data3;
-    ios_live_activity_start_or_update("TX",
-                                      m_callsign.toUtf8().constData(),
-                                      (m_protocol + " • Transmitting").toUtf8().constData(),
-                                      m_refname.toUtf8().constData(),
-                                      tg.toUtf8().constData());
-#endif
     if (QsoReplayEngine *replay = QsoReplayEngine::instance()) {
         replay->onTxStarted(m_protocol, m_callsign, m_dmr_destid ? QString::number(m_dmr_destid) : m_data3);
     }
@@ -2646,17 +2561,6 @@ void DroidStar::press_tx()
 
 void DroidStar::release_tx()
 {
-#ifdef Q_OS_IOS
-    setAudioTXState(false);
-    if (connect_status == Mode::CONNECTED_RW) {
-        const QString tg = m_dmr_destid ? QString::number(m_dmr_destid) : m_data3;
-        ios_live_activity_start_or_update("IDLE",
-                                          m_protocol.toUtf8().constData(),
-                                          m_refname.toUtf8().constData(),
-                                          m_callsign.toUtf8().constData(),
-                                          tg.toUtf8().constData());
-    }
-#endif
     emit tx_released();
 }
 
@@ -2665,25 +2569,6 @@ void DroidStar::click_tx(bool tx)
     if (tx && (connect_status != Mode::CONNECTED_RW || !m_mode)) {
         return;
     }
-#ifdef Q_OS_IOS
-    setAudioTXState(tx);
-    if (connect_status == Mode::CONNECTED_RW) {
-        const QString tg = m_dmr_destid ? QString::number(m_dmr_destid) : m_data3;
-        if (tx) {
-            ios_live_activity_start_or_update("TX",
-                                              m_callsign.toUtf8().constData(),
-                                              (m_protocol + " • Transmitting").toUtf8().constData(),
-                                              m_refname.toUtf8().constData(),
-                                              tg.toUtf8().constData());
-        } else {
-            ios_live_activity_start_or_update("IDLE",
-                                              m_protocol.toUtf8().constData(),
-                                              m_refname.toUtf8().constData(),
-                                              m_callsign.toUtf8().constData(),
-                                              tg.toUtf8().constData());
-        }
-    }
-#endif
     if (tx) {
         if (QsoReplayEngine *replay = QsoReplayEngine::instance()) {
             replay->onTxStarted(m_protocol, m_callsign, m_dmr_destid ? QString::number(m_dmr_destid) : m_data3);
@@ -2736,28 +2621,6 @@ void DroidStar::removeRecentTGID(const QString& tgid) {
         }
         emit recentTgidsUpdated();
     }
-}
-
-void DroidStar::updateNowPlayingRX(const QString& callsign, const QString& name, const QString& country)
-{
-#ifdef Q_OS_IOS
-    setAudioRXState(callsign.toUtf8().constData(), 
-                    name.toUtf8().constData(), 
-                    country.toUtf8().constData());
-    if (connect_status == Mode::CONNECTED_RW && !callsign.trimmed().isEmpty()) {
-        const QString tg = !m_data3.isEmpty() ? m_data3.trimmed()
-                           : (m_dmr_destid ? QString::number(m_dmr_destid) : QString());
-        ios_live_activity_start_or_update("RX",
-                                          callsign.trimmed().toUtf8().constData(),
-                                          name.toUtf8().constData(),
-                                          country.toUtf8().constData(),
-                                          tg.toUtf8().constData());
-    }
-#else
-    Q_UNUSED(callsign);
-    Q_UNUSED(name);
-    Q_UNUSED(country);
-#endif
 }
 
 QStringList DroidStar::loadRecentTGIDs() const {
@@ -3600,7 +3463,7 @@ void DroidStar::onHoselineUiTick()
     if (!m_hoselineActive) {
         return;
     }
-    // While the app is backgrounded (iOS keeps us alive for audio) nobody can see the list;
+    // While the app is backgrounded (kept alive for audio) nobody can see the list;
     // drop the 800 ms full-table rebuild to ~4 s so the scanner still hops but the CPU stays cool.
     const Qt::ApplicationState appStateNow = QGuiApplication::applicationState();
     if (appStateNow == Qt::ApplicationSuspended || appStateNow == Qt::ApplicationHidden) {
@@ -3799,21 +3662,6 @@ QVariantMap DroidStar::getHoselineStatus() const
     return m;
 }
 
-// Function to handle entering the background
-void DroidStar::handle_background_state() {
-    qDebug() << "App has entered background.";
-    if (QsoReplayEngine *replay = QsoReplayEngine::instance()) {
-        replay->onEnteredBackground();
-    }
-    if (connect_status == Mode::CONNECTED_RW) {
-#ifdef Q_OS_IOS
-        // Critical: set up audio session for background playback and start a background task
-        // so iOS doesn't suspend us while audio is playing.
-        setupBackgroundAudio();
-        renewBackgroundTask();
-#endif
-    }
-}
 
 
 /*void DroidStar::setPlaybackDevice(const QString &deviceName) {
@@ -3890,41 +3738,9 @@ void DroidStar::setCaptureDevice(const QString &deviceName) {
 }
 
 
-// Function to handle returning to the foreground
-void DroidStar::handle_foreground_state() {
-    qDebug() << "App has returned to foreground.";
-}
-
-void DroidStar::setup_state_change_listeners() {
-#ifdef Q_OS_IOS
-    connect(qApp, &QGuiApplication::applicationStateChanged, this, [=](Qt::ApplicationState state){
-        if (state == Qt::ApplicationInactive || state == Qt::ApplicationSuspended) {
-            handle_background_state();
-        } else if (state == Qt::ApplicationActive) {
-            handle_foreground_state();
-        }
-    });
-#endif
-}
 
 QString DroidStar::get_software_build()
 {
-#ifdef Q_OS_IOS
-    char shortVer[64] = {0};
-    char buildVer[64] = {0};
-    getIOSBundleVersion(shortVer, sizeof(shortVer), buildVer, sizeof(buildVer));
-    const QString sVer = QString::fromUtf8(shortVer).trimmed();
-    const QString bVer = QString::fromUtf8(buildVer).trimmed();
-    if (!bVer.isEmpty()) {
-        if (sVer.isEmpty() || bVer == sVer || bVer.startsWith(sVer + ".")) {
-            return bVer;
-        }
-        return sVer + "." + bVer;
-    }
-    if (!sVer.isEmpty()) {
-        return sVer;
-    }
-#endif
     const QString appVer = QCoreApplication::applicationVersion().trimmed();
     if (!appVer.isEmpty()) {
         return appVer;
@@ -3934,22 +3750,6 @@ QString DroidStar::get_software_build()
 #else
     return QString();
 #endif
-}
-
-QVariantMap DroidStar::get_safe_area()
-{
-    double top = 0, left = 0, bottom = 0, right = 0;
-    bool valid = false;
-#ifdef Q_OS_IOS
-    valid = getSafeAreaInsets(&top, &left, &bottom, &right);
-#endif
-    QVariantMap m;
-    m["valid"] = valid;
-    m["top"] = top;
-    m["left"] = left;
-    m["bottom"] = bottom;
-    m["right"] = right;
-    return m;
 }
 
 // Settings "Verify": log in to a BrandMeister/TGIF Homebrew master with the saved password, then

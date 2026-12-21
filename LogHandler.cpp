@@ -70,7 +70,7 @@ bool LogHandler::saveLog(const QString &fileName, const QJsonArray &logData)
     QString filePath;
     {
         // Hold the lock only for the cache: the disk write below can take hundreds of ms on an
-        // old iPad and loadLog() on the GUI thread must not wait behind it.
+        // slow device and loadLog() on the GUI thread must not wait behind it.
         QMutexLocker locker(&m_mutex);
         if (m_unreadable.contains(fileName)) {
             qWarning() << "Not saving" << fileName << "- the existing file could not be read and is kept as is";
@@ -338,21 +338,3 @@ QString LogHandler::getFriendlyPath(const QString &fullPath) const {
     return fullPath.mid(fullPath.indexOf("/Documents/"));
 }
 
-void LogHandler::shareFile() {
-#if defined(Q_OS_IOS) && !defined(Q_OS_IOS_APP_EXTENSION)
-    if (lastSavedFilePath.isEmpty()) {
-        qDebug() << "No file has been saved to share.";
-        return;
-    }
-
-    QFileInfo fileInfo(lastSavedFilePath);
-    if (!fileInfo.exists()) {
-        qDebug() << "File does not exist: " << lastSavedFilePath;
-        return;
-    }
-
-    shareFileOnIOS(lastSavedFilePath);
-#else
-    qDebug() << "Share functionality is only implemented for iOS.";
-#endif
-}

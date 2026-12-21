@@ -333,38 +333,23 @@ Page {
             }
 
             // ─────────────────────────────────────────────────────────
-            // LIVE TRANSCRIPTION (Apple Neural Engine streaming or local Whisper)
+            // LIVE TRANSCRIPTION (local Whisper)
             // ─────────────────────────────────────────────────────────
             CollapsibleSection {
                 id: transcriptionSection
-                readonly property bool appleSupported: !!(page.appState && page.appState.transcriptionAppleSupported)
                 readonly property bool parakeetSupported: !!(page.appState && page.appState.transcriptionParakeetSupported)
-                readonly property string curEngine: page.appState ? (page.appState.transcriptionEngine || "apple") : "apple"
+                readonly property string curEngine: page.appState ? (page.appState.transcriptionEngine || "whisper") : "whisper"
                 readonly property bool usingParakeet: parakeetSupported && (curEngine === "parakeet")
-                readonly property bool usingWhisper: (!appleSupported && !usingParakeet) || (curEngine === "whisper")
+                readonly property bool usingWhisper: !usingParakeet
                 readonly property var modelSizes: ({ tiny: "~31 MB", base: "~57 MB", small: "~181 MB", turbo: "~547 MB" })
-                readonly property string parakeetDisabledReason: page.appState ? (page.appState.transcriptionParakeetDisabledReason || "") : ""
-                readonly property string smallDisabledReason: page.appState ? (page.appState.transcriptionSmallDisabledReason || "") : ""
-                readonly property string turboDisabledReason: page.appState ? (page.appState.transcriptionTurboDisabledReason || "") : ""
-                property string guardrailWarning: ""
-
-                function showGuardrailWarning(reason) {
-                    var msg = reason || qsTr("This model is disabled on your iPhone model to prevent memory crashes.")
-                    transcriptionSection.guardrailWarning = msg
-                    if (page.app) page.app.notify(msg, "", null, "warning")
-                }
-
                 readonly property string shortCollapsedBadge: {
                     if (!(page.appState && page.appState.transcriptionEnabled)) return qsTr("Off")
                     if (transcriptionSection.usingParakeet) return qsTr("Parakeet v3")
-                    if (transcriptionSection.usingWhisper) {
-                        var m = (page.appState.transcriptionModel || "base").toLowerCase()
-                        var tierName = m === "turbo" ? "Turbo"
-                                     : (m === "small" ? "Small"
-                                     : (m === "tiny" ? "Tiny" : "Base"))
-                        return qsTr("Whisper - %1").arg(tierName)
-                    }
-                    return qsTr("Apple Neural")
+                    var m = (page.appState.transcriptionModel || "base").toLowerCase()
+                    var tierName = m === "turbo" ? "Turbo"
+                                 : (m === "small" ? "Small"
+                                 : (m === "tiny" ? "Tiny" : "Base"))
+                    return qsTr("Whisper - %1").arg(tierName)
                 }
 
                 title: qsTr("Live Transcription")
@@ -396,41 +381,24 @@ Page {
                     ColumnLayout {
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
-                        visible: transcriptionSection.appleSupported
+                        visible: transcriptionSection.parakeetSupported
                         spacing: 4
                         Label { text: qsTr("Recognition Engine"); font.pixelSize: t.fsCaption; color: t.textMuted }
                         SegmentedControl {
-                            options: transcriptionSection.parakeetSupported
-                                     ? [
-                                         { label: qsTr("Apple Neural"), value: "apple" },
-                                         {
-                                             label: qsTr("Parakeet v3"),
-                                             value: "parakeet",
-                                             disabled: transcriptionSection.parakeetDisabledReason !== "",
-                                             disabledReason: transcriptionSection.parakeetDisabledReason
-                                         },
-                                         { label: qsTr("Whisper AI"), value: "whisper" }
-                                       ]
-                                     : [
-                                         { label: qsTr("Apple Neural"), value: "apple" },
-                                         { label: qsTr("Whisper AI"), value: "whisper" }
-                                       ]
+                            options: [
+                                { label: qsTr("Parakeet v3"), value: "parakeet" },
+                                { label: qsTr("Whisper AI"), value: "whisper" }
+                            ]
                             currentValue: transcriptionSection.curEngine
                             onSelected: function(value) {
-                                transcriptionSection.guardrailWarning = ""
                                 if (page.app) page.app.setTranscriptionEngine(value)
-                            }
-                            onDisabledSelected: function(value, reason) {
-                                transcriptionSection.showGuardrailWarning(reason)
                             }
                         }
                         Label {
                             Layout.fillWidth: true
                             text: transcriptionSection.usingParakeet
                                   ? qsTr("NVIDIA Parakeet TDT 0.6B v3 (~640 MB INT8 transducer). Auto-detects 25 European languages (EN, ES, IT, DE, FR, PT, NL, PL, RU, UK, etc.) with frame-aligned NATO phonetic & Ham Q-code decoding.")
-                                  : (transcriptionSection.usingWhisper
-                                     ? qsTr("Local multilingual Whisper AI (99 languages + Auto-Detect with NATO phonetic & Ham Q-code decoding). Turbo (~547 MB) and Small (~181 MB) are most accurate on muffled DMR audio.")
-                                     : qsTr("Uses Apple's built-in iOS Speech Recognition (Whisper & Parakeet are disabled & unloaded). Supports English, Spanish, Italian, German, French, and 10+ languages."))
+                                  : qsTr("Local multilingual Whisper AI (99 languages + Auto-Detect with NATO phonetic & Ham Q-code decoding). Turbo (~547 MB) and Small (~181 MB) are most accurate on muffled DMR audio.")
                             font.pixelSize: t.fsCaption
                             color: t.textMuted
                             wrapMode: Text.WordWrap
@@ -471,26 +439,12 @@ Page {
                                 options: [
                                     { label: qsTr("Tiny"), value: "tiny" },
                                     { label: qsTr("Base"), value: "base" },
-                                    {
-                                        label: qsTr("Small"),
-                                        value: "small",
-                                        disabled: transcriptionSection.smallDisabledReason !== "",
-                                        disabledReason: transcriptionSection.smallDisabledReason
-                                    },
-                                    {
-                                        label: qsTr("Turbo"),
-                                        value: "turbo",
-                                        disabled: transcriptionSection.turboDisabledReason !== "",
-                                        disabledReason: transcriptionSection.turboDisabledReason
-                                    }
+                                    { label: qsTr("Small"), value: "small" },
+                                    { label: qsTr("Turbo"), value: "turbo" }
                                 ]
                                 currentValue: page.appState ? page.appState.transcriptionModel : "base"
                                 onSelected: function(value) {
-                                    transcriptionSection.guardrailWarning = ""
                                     if (page.app) page.app.setTranscriptionModel(value)
-                                }
-                                onDisabledSelected: function(value, reason) {
-                                    transcriptionSection.showGuardrailWarning(reason)
                                 }
                             }
                             Label {
@@ -533,55 +487,6 @@ Page {
                             glyph: "\uf019"
                             tone: "primary"
                             onClicked: if (page.app) page.app.downloadTranscriptionModel()
-                        }
-                    }
-
-                    // Dynamic device guardrail warning banner (shown when a disabled model is clicked)
-                    Rectangle {
-                        Layout.fillWidth: true
-                        visible: transcriptionSection.guardrailWarning !== ""
-                        implicitHeight: guardrailRow.implicitHeight + 16
-                        radius: 10
-                        clip: true
-                        color: t.tint(t.warning, 0.14)
-                        border.color: t.tint(t.warning, 0.55)
-                        border.width: 1
-
-                        RowLayout {
-                            id: guardrailRow
-                            anchors.left: parent.left
-                            anchors.right: parent.right
-                            anchors.top: parent.top
-                            anchors.margins: 8
-                            spacing: 8
-
-                            Label {
-                                text: "\uf071"
-                                font.family: "FontAwesome"
-                                font.pixelSize: 13
-                                color: t.warning
-                                Layout.alignment: Qt.AlignTop
-                            }
-
-                            Label {
-                                Layout.fillWidth: true
-                                Layout.minimumWidth: 0
-                                text: transcriptionSection.guardrailWarning
-                                font.pixelSize: t.fsCaption
-                                color: t.text
-                                wrapMode: Text.WordWrap
-                            }
-
-                            ToolButton {
-                                implicitWidth: 22
-                                implicitHeight: 22
-                                padding: 0
-                                text: "\uf00d"
-                                font.family: "FontAwesome"
-                                font.pixelSize: 10
-                                Accessible.name: qsTr("Dismiss warning")
-                                onClicked: transcriptionSection.guardrailWarning = ""
-                            }
                         }
                     }
 
@@ -1522,7 +1427,7 @@ Page {
                         columnSpacing: 8
                         rowSpacing: 8
                         AppButton {
-                            // BLE learn/scan is iOS CoreBluetooth only today.
+                            // Shown once a platform Bluetooth LE driver reports support.
                             visible: !!pttSection.mgr && pttSection.mgr.bleSupported
                             Layout.fillWidth: true
                             text: qsTr("Add Bluetooth button")
@@ -1545,7 +1450,7 @@ Page {
                         wrapMode: Text.WordWrap
                         font.pixelSize: t.fsCaption
                         color: t.textMuted
-                        text: qsTr("Bluetooth LE PTT buttons are available on iOS. On this build, use a keyboard-type button, or the on-screen PTT.")
+                        text: qsTr("Bluetooth LE PTT buttons are not supported yet. Use a keyboard-type button, or the on-screen PTT.")
                     }
 
                     Label {
@@ -1564,7 +1469,7 @@ Page {
                         color: t.textMuted
                         text: {
                             if (pttSection.mgr && pttSection.mgr.bleSupported)
-                                return qsTr("Bluetooth buttons work with the screen off. Keyboard buttons work only while the app is open. For the iPhone Action Button, Siri or Shortcuts, use the DroidStar \"Push to Talk\" shortcut.")
+                                return qsTr("Bluetooth buttons work with the screen off. Keyboard buttons work only while the app is open.")
                             return qsTr("Keyboard buttons work only while the app is open.")
                         }
                     }

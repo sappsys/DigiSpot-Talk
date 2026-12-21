@@ -31,10 +31,8 @@
 #include "mbe/vocoder_plugin_api.h"
 #endif
 #include "audioengine.h"
-#if !defined(Q_OS_IOS)
 #include "serialambe.h"
 #include "serialmodem.h"
-#endif
 
 class Mode : public QObject
 {
@@ -289,13 +287,8 @@ protected:
 #endif
     QString m_vocoder;
     QString m_modemport;
-#if defined(Q_OS_IOS)
-    void *m_modem = nullptr;
-    void *m_ambedev = nullptr;
-#else
     SerialModem *m_modem = nullptr;
     SerialAMBE *m_ambedev = nullptr;
-#endif
     bool m_hwrx = false;
     bool m_hwtx = false;
     bool m_ipv6 = false;

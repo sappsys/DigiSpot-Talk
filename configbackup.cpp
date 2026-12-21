@@ -35,7 +35,7 @@
 #include <QJniEnvironment>
 #include <QJniObject>
 #include <QtCore/private/qandroidextras_p.h>
-#elif !defined(Q_OS_IOS)
+#else
 #include <QFileDialog>
 #endif
 
@@ -246,7 +246,7 @@ void restartApplication()
             "(Landroid/content/Context;)V",
             context.object<jobject>());
     });
-#elif !defined(Q_OS_IOS)
+#else
     QTimer::singleShot(400, []() {
         QStringList args = QCoreApplication::arguments();
         if (!args.isEmpty())
@@ -376,8 +376,6 @@ void DroidStar::save_config()
         QFile::remove(path);
         emit config_transfer(QStringLiteral("failed"), QStringLiteral("Could not open the file picker."));
     }
-#elif defined(Q_OS_IOS)
-    emit config_transfer(QStringLiteral("failed"), QStringLiteral("Settings export is available on the Android and Windows builds."));
 #else
     if (m_settings->allKeys().isEmpty()) {
         emit config_transfer(QStringLiteral("failed"), QStringLiteral("There are no settings to export yet."));
@@ -409,8 +407,6 @@ void DroidStar::restore_config()
     QFile::remove(path);
     if (!start_config_picker(QStringLiteral("import"), path))
         emit config_transfer(QStringLiteral("failed"), QStringLiteral("Could not open the file picker."));
-#elif defined(Q_OS_IOS)
-    emit config_transfer(QStringLiteral("failed"), QStringLiteral("Settings restore is available on the Android and Windows builds."));
 #else
     const QString docs = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
     const QString path = QFileDialog::getOpenFileName(

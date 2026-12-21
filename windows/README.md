@@ -69,6 +69,6 @@ Windows uses the same product letter as Android. Bump `DROIDSTAR_LETTER` at the 
 ## Not in the Windows build
 
 - Android in-app APK Update
-- iOS Live Activity, BLE PTT learning, Apple Speech
+- Bluetooth LE PTT buttons
 
 Keyboard PTT, QSO Replay (WAV), BrandMeister scan, DMR SMS, settings export/restore, Neural AI TX clarity (GTCRN), and serial dongles are in scope. The build script copies sherpa-onnx / onnxruntime DLLs from `third_party/sherpa-onnx/lib/win-x64/` into the package.

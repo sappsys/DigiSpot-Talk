@@ -465,9 +465,7 @@ void XRF::transmit()
 		}
 	}
 	if(m_hwtx){
-#if !defined(Q_OS_IOS)
 		m_ambedev->encode(pcm);
-#endif
 		if(m_tx && (m_txcodecq.size() >= 9)){
 			for(int i = 0; i < 9; ++i){
 				ambe[i] = m_txcodecq.dequeue();
@@ -647,7 +645,6 @@ void XRF::send_frame(uint8_t *ambe)
 
 void XRF::get_ambe()
 {
-#if !defined(Q_OS_IOS)
 	uint8_t ambe[9];
 
 	if(m_ambedev->get_ambe(ambe)){
@@ -655,7 +652,6 @@ void XRF::get_ambe()
 			m_txcodecq.append(ambe[i]);
 		}
 	}
-#endif
 }
 
 void XRF::process_rx_data()
@@ -679,9 +675,7 @@ void XRF::process_rx_data()
 			for(int i = 0; i < s; ++i){
 				out.append(m_rxmodemq.dequeue());
 			}
-#if !defined(Q_OS_IOS)
 			m_modem->write(out);
-#endif
 		}
 	}
 
@@ -691,14 +685,12 @@ void XRF::process_rx_data()
 			ambe[i] = m_rxcodecq.dequeue();
 		}
 		if(m_hwrx){
-#if !defined(Q_OS_IOS)
 			m_ambedev->decode(ambe);
 
 			if(m_ambedev->get_audio(pcm)){
 				m_audio->write(pcm, 160);
 				emit update_output_level(m_audio->level());
 			}
-#endif
 		}
 		else{
 			if(m_modeinfo.sw_vocoder_loaded){

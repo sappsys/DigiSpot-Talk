@@ -73,11 +73,7 @@ QsoReplayEngine::QsoReplayEngine(QObject *parent, bool loadPersisted)
 {
     s_instance = this;
     m_dir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/replay");
-#ifdef Q_OS_IOS
-    m_writerFactory = []() { return createAacReplayFileWriter(); };
-#else
     m_writerFactory = []() { return createWavReplayFileWriter(); };
-#endif
     m_freeSpaceProbe = [this]() { return QStorageInfo(m_dir).bytesAvailable(); };
     if (auto probe = m_writerFactory()) {
         m_bytesPerSecond = probe->nominalBytesPerSecond();
@@ -357,11 +353,6 @@ void QsoReplayEngine::onConnectionContext(const QString &mode, const QString &re
     m.ident.mode = mode;
     m.ident.callsign = refName.trimmed();
     postMarker(m);
-}
-
-void QsoReplayEngine::onEnteredBackground()
-{
-    wakeWorker();
 }
 
 void QsoReplayEngine::shutdownSync(int timeoutMs)

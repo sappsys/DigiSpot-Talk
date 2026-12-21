@@ -24,9 +24,8 @@
 #include <memory>
 
 // One QSO Replay clip file. Every call runs on the replay worker thread; nothing here is reached
-// from the audio path. The codec sits behind this interface so the iOS AAC-LC writer (AudioToolbox)
-// and the plain WAV writer (other platforms, unit tests) are interchangeable, and so Opus/CAF could
-// be swapped in later without touching the engine.
+// from the audio path. The codec sits behind this interface so that
+// another format (Opus, for example) could be swapped in for the WAV writer later without touching the engine.
 class IReplayFileWriter
 {
 public:
@@ -41,19 +40,14 @@ public:
     // Releases resources without finalizing; the caller removes the file.
     virtual void abort() = 0;
 
-    virtual const char *extension() const = 0;        // "m4a" or "wav"
+    virtual const char *extension() const = 0;        // "wav"
     virtual int nominalBytesPerSecond() const = 0;    // for the storage-hours estimate
     virtual QString lastError() const = 0;
 };
 
 std::unique_ptr<IReplayFileWriter> createWavReplayFileWriter();
-#ifdef Q_OS_IOS
-std::unique_ptr<IReplayFileWriter> createAacReplayFileWriter();
-#endif
 
-// Platform storage policy. iOS: excludes the replay folder from iCloud/Finder backup and applies
-// NSFileProtectionCompleteUntilFirstUserAuthentication (writable while the device is locked during
-// background RX, still encrypted at rest). Elsewhere these are no-ops.
+// Platform storage policy hooks; no-ops on Android and desktop.
 void replayPlatformPrepareDirectory(const QString &dir);
 void replayPlatformProtectFile(const QString &path);
 // false only before the first unlock after a reboot (protected data unavailable); the engine then

@@ -29,10 +29,8 @@
 #include <QTimer>
 
 class QsoReplayEngine;
-#ifndef Q_OS_IOS
 class QMediaPlayer;
 class QAudioOutput;
-#endif
 
 class QsoReplayPlayer : public QObject
 {
@@ -101,10 +99,8 @@ private:
     int m_positionMs { 0 };
     int m_durationMs { 0 };
     qreal m_volume { 1.0 };
-#ifndef Q_OS_IOS
     QMediaPlayer *m_media { nullptr };
     QAudioOutput *m_audioOut { nullptr };
-#endif
 };
 
 #endif // QSOREPLAYPLAYER_H

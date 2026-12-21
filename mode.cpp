@@ -125,7 +125,6 @@ Mode::~Mode()
         delete m_udp;
         m_udp = nullptr;
     }
-#if !defined(Q_OS_IOS)
     if (m_ambedev) {
         delete m_ambedev;
         m_ambedev = nullptr;
@@ -134,7 +133,6 @@ Mode::~Mode()
         delete m_modem;
         m_modem = nullptr;
     }
-#endif
 }
 
 void Mode::init(QString callsign, uint32_t dmrid, uint16_t nxdnid, char module, QString refname, QString host, int port, bool ipv6, QString vocoder, QString modem, QString audioin, QString audioout, bool mdirect)
@@ -200,11 +198,9 @@ void Mode::reconnect()
 void Mode::ambe_connect_status(bool s)
 {
     if(s){
-#if !defined(Q_OS_IOS)
         m_modeinfo.ambedesc = m_ambedev->get_ambe_description();
         m_modeinfo.ambeprodid = m_ambedev->get_ambe_prodid();
         m_modeinfo.ambeverstr = m_ambedev->get_ambe_verstring();
-#endif
     }
     else{
         m_modeinfo.ambeprodid = "Connect failed";
@@ -217,9 +213,7 @@ void Mode::mmdvm_connect_status(bool s)
 {
     if(s){
         //m_modeinfo.mmdvmdesc = m_modem->get_mmdvm_description();
-#if !defined(Q_OS_IOS)
         m_modeinfo.mmdvm = m_modem->get_mmdvm_version();
-#endif
     }
     else{
         m_modeinfo.mmdvm = "Connect failed";
@@ -255,10 +249,6 @@ void Mode::begin_connect()
 {
     m_modeinfo.status = CONNECTING;
 
-#if defined(Q_OS_IOS)
-    // No serial AMBE hardware on iOS: a stale vocoder setting must not leave us in CONNECTING forever.
-    m_vocoder.clear();
-#endif
     // The serial AMBE vocoders (DV3000/ThumbDV/DV Dongle) only carry AMBE codecs. P25 (IMBE),
     // M17 (Codec2) and IAX (analog/ulaw) always use software audio; creating SerialAMBE for them
     // left the mode stuck in CONNECTING (ambedev_ready never fires) and crashed on teardown.
@@ -267,13 +257,11 @@ void Mode::begin_connect()
         m_hwrx = true;
         m_hwtx = true;
         m_modeinfo.hw_vocoder_loaded = true;
-#if !defined(Q_OS_IOS)
         m_ambedev = new SerialAMBE(m_mode);
         connect(m_ambedev, SIGNAL(connected(bool)), this, SLOT(ambe_connect_status(bool)));
         connect(m_ambedev, SIGNAL(data_ready()), this, SLOT(get_ambe()));
         connect(m_ambedev, SIGNAL(ambedev_ready()), this, SLOT(host_lookup()));
         m_ambedev->connect_to_serial(m_vocoder);
-#endif
     }
     else{
         m_hwrx = false;
@@ -284,7 +272,6 @@ void Mode::begin_connect()
     }
 
     if(m_modemport != ""){
-#if !defined(Q_OS_IOS)
         m_modem = new SerialModem(m_mode);
         m_modem->set_modem_flags(m_rxInvert, m_txInvert, m_pttInvert, m_useCOSAsLockout, m_duplex);
         m_modem->set_modem_params(m_baud, m_rxfreq, m_txfreq, m_txDelay, m_rxLevel, m_rfLevel, m_ysfTXHang, m_cwIdTXLevel, m_dstarTXLevel, m_dmrTXLevel, m_ysfTXLevel, m_p25TXLevel, m_nxdnTXLevel, m_pocsagTXLevel, m_m17TXLevel);
@@ -292,7 +279,6 @@ void Mode::begin_connect()
         connect(m_modem, SIGNAL(modem_data_ready(QByteArray)), this, SLOT(process_modem_data(QByteArray)));
         connect(m_modem, SIGNAL(modem_ready()), this, SLOT(host_lookup()));
         m_modem->connect_to_serial(m_modemport);
-#endif
     }
 }
 
@@ -395,11 +381,9 @@ void Mode::start_tx()
     if (!m_txtimer || !m_audio) {
         return;
     }
-#if !defined(Q_OS_IOS)
     if(m_hwtx && m_ambedev){
         m_ambedev->clear_queue();
     }
-#endif
     m_txcodecq.clear();
     vocoder.reset_tx();
     if (m_mbevocoder) {
@@ -449,7 +433,7 @@ bool Mode::load_vocoder_plugin()
 #if !defined(Q_OS_ANDROID) && !defined(Q_OS_WIN)
     config_path += "/dudetronics";
 #endif
-#if defined(Q_OS_ANDROID) || defined(Q_OS_IOS)
+#ifdef Q_OS_ANDROID
     QString voc = config_path + "/vocoder_plugin." + QSysInfo::productType() + "." + QSysInfo::currentCpuArchitecture();
 #else
     QStringList l = QSysInfo::buildAbi().split('-');
@@ -535,7 +519,6 @@ void Mode::deleteLater()
         delete m_mbevocoder;
         m_mbevocoder = nullptr;
     }
-#if !defined(Q_OS_IOS)
     if (m_ambedev) {
         delete m_ambedev;
         m_ambedev = nullptr;
@@ -544,7 +527,6 @@ void Mode::deleteLater()
         delete m_modem;
         m_modem = nullptr;
     }
-#endif
     m_modeinfo.count = 0;
     QObject::deleteLater();
 }

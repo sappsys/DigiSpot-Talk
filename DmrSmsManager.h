@@ -22,7 +22,6 @@ class DmrSmsManager : public QObject
     Q_PROPERTY(int unreadCount READ unreadCount NOTIFY unreadCountChanged)
     Q_PROPERTY(int defaultFormat READ defaultFormat WRITE setDefaultFormat NOTIFY settingsChanged)
     Q_PROPERTY(bool sendPreambleCsbk READ sendPreambleCsbk WRITE setSendPreambleCsbk NOTIFY settingsChanged)
-    Q_PROPERTY(double keyboardHeight READ keyboardHeight NOTIFY keyboardHeightChanged)
 
 public:
     enum MessageStatus {
@@ -47,10 +46,7 @@ public:
     void setDefaultFormat(int format);
     bool sendPreambleCsbk() const { return m_sendPreambleCsbk; }
     void setSendPreambleCsbk(bool enabled);
-    double keyboardHeight() const { return m_keyboardHeight; }
-    void updateNativeKeyboardHeight(double heightPts);
 
-    Q_INVOKABLE void setChatKeyboardMode(bool active);
     Q_INVOKABLE int sendMessage(const QString &targetIdOrCall,
                                 const QString &text,
                                 bool isGroup,
@@ -77,7 +73,6 @@ signals:
     void threadsChanged();
     void unreadCountChanged();
     void settingsChanged();
-    void keyboardHeightChanged();
     void messageReceived(uint32_t srcId, const QString &senderLabel,
                          const QString &preview, bool isGroup,
                          const QString &threadKey);
@@ -119,7 +114,6 @@ private:
     int m_nextId { 1 };
     int m_defaultFormat { 0 };
     bool m_sendPreambleCsbk { true };
-    double m_keyboardHeight { 0.0 };
     QString m_openThread;
     QTimer *m_saveTimer { nullptr };
 };

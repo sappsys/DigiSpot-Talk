@@ -7,7 +7,6 @@ third_party/**/*.onnx  binary
 *.ttf binary
 *.png binary
 *.ico binary
-*.icns binary
 *.keystore binary
 
 # ---------------------------------------------------------------------------

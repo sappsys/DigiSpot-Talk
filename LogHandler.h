@@ -43,7 +43,6 @@ public:
     Q_INVOKABLE QString getDSLogPath() const;
     Q_INVOKABLE QString getFriendlyPath(const QString &path) const;
     Q_INVOKABLE bool exportLogToAdif(const QString &fileName, const QJsonArray &logData, bool includeTranscripts = false);
-    Q_INVOKABLE void shareFile();
 
 signals:
     // Emitted on the UI thread when an async save/clear completes.
@@ -63,8 +62,5 @@ private:
     QThreadPool m_ioPool;
 };
 
-#if defined(Q_OS_IOS) && !defined(Q_OS_IOS_APP_EXTENSION)
-extern void shareFileOnIOS(const QString &filePath);
-#endif
 
 #endif // LOGHANDLER_H
