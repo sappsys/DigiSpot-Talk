@@ -13,36 +13,33 @@ QMAKE_LFLAGS_WINDOWS += --enable-stdcall-fixup
 # ---------------------------------------------------------------------------
 # Version: the ONLY place to bump. Everything else (Android versionName/Code,
 # APP_VERSION on Android and Windows, the Inno Setup installer, dist/ file names)
-# is derived from these two lines. scripts/check-versions.sh verifies that.
-#   DIGISPOTTALK_UPSTREAM_VERSION  upstream DroidStar release this line tracks
-#   DIGISPOTTALK_LETTER            shared Android + Windows product letter, a..z
-# Package code = upstream digits * 100 + letter index (a = 1):
-#   0.45.07a -> 450701, 0.45.07d -> 450704, 0.45.08a -> 450801.
+# is derived from this line. scripts/check-versions.sh verifies that.
+#   1.<sub-release>.<patch>   patch: fixes and small changes; sub-release: major changes
+# Package code = major * 1000000 + sub-release * 1000 + patch: 1.0.0 -> 1000000, 1.2.13 -> 1002013.
+# (DroidStar-era builds ended at 450706, so every 1.x build installs over them.)
 # ---------------------------------------------------------------------------
-DIGISPOTTALK_UPSTREAM_VERSION = 0.45.07
-DIGISPOTTALK_LETTER = f
+DIGISPOTTALK_VERSION = 1.0.0
 
-DS_VERSION_PARTS = $$split(DIGISPOTTALK_UPSTREAM_VERSION, .)
-DS_VERSION_DIGITS = $$member(DS_VERSION_PARTS, 1)$$member(DS_VERSION_PARTS, 2)
-DS_LETTERS = a b c d e f g h i j k l m n o p q r s t u v w x y z
-DS_LETTER_INDEX =
-DS_COUNTER = 0
-for(ds_l, DS_LETTERS) {
-    DS_COUNTER = $$num_add($$DS_COUNTER, 1)
-    equals(ds_l, $$DIGISPOTTALK_LETTER): DS_LETTER_INDEX = $$DS_COUNTER
-}
-isEmpty(DS_LETTER_INDEX): error("DIGISPOTTALK_LETTER must be a single letter a..z")
-lessThan(DS_LETTER_INDEX, 10): DS_LETTER_INDEX = 0$$DS_LETTER_INDEX
-DIGISPOTTALK_VERSION = $${DIGISPOTTALK_UPSTREAM_VERSION}$${DIGISPOTTALK_LETTER}
-DIGISPOTTALK_VERSION_CODE = $${DS_VERSION_DIGITS}$${DS_LETTER_INDEX}
+DS_VERSION_PARTS = $$split(DIGISPOTTALK_VERSION, .)
+count(DS_VERSION_PARTS, 3, !=): error("DIGISPOTTALK_VERSION must look like 1.0.0")
+DS_MAJOR = $$member(DS_VERSION_PARTS, 0)
+DS_MINOR = $$member(DS_VERSION_PARTS, 1)
+DS_PATCH = $$member(DS_VERSION_PARTS, 2)
+greaterThan(DS_MINOR, 999)|greaterThan(DS_PATCH, 999): error("DIGISPOTTALK_VERSION parts must stay below 1000")
+# Zero-padded text, so no arithmetic: <major><3 digits><3 digits>
+lessThan(DS_MINOR, 10): DS_MINOR = 00$$DS_MINOR
+else: lessThan(DS_MINOR, 100): DS_MINOR = 0$$DS_MINOR
+lessThan(DS_PATCH, 10): DS_PATCH = 00$$DS_PATCH
+else: lessThan(DS_PATCH, 100): DS_PATCH = 0$$DS_PATCH
+DIGISPOTTALK_VERSION_CODE = $${DS_MAJOR}$${DS_MINOR}$${DS_PATCH}
 
-VERSION = $$DIGISPOTTALK_UPSTREAM_VERSION
-win32:RC_ICONS = images/digispottalk.ico
+VERSION = $$DIGISPOTTALK_VERSION
+win32:RC_ICONS = assets/images/digispottalk.ico
 win32:QMAKE_TARGET_PRODUCT = DigiSpot Talk
 win32:QMAKE_TARGET_DESCRIPTION = DigiSpot Talk
 win32:QMAKE_TARGET_COMPANY = M8NLR
-# Same product letter as Android for this line. Packaging lives in windows/.
-win32:DEFINES += APP_VERSION=\\\"$${DIGISPOTTALK_VERSION}\\\"
+# Same version as Android. Packaging lives in windows/.
+DEFINES += APP_VERSION=\\\"$${DIGISPOTTALK_VERSION}\\\"
 win32:DEFINES += DIGISPOTTALK_WINDOWS=1
 # Neural TX clarity (GTCRN via sherpa-onnx). Windows ships DLLs next to the EXE;
 # Android loads the arm64 .so files through ANDROID_EXTRA_LIBS.
@@ -57,68 +54,71 @@ DEFINES += QT_DEPRECATED_WARNINGS
 #DEFINES += USE_EXTERNAL_CODEC2
 #DEFINES += USE_MD380_VOCODER
 
+# Headers are included by bare name; only the vocoders and third_party use a folder prefix.
+INCLUDEPATH += $$PWD src/app src/modes src/fec src/audio src/hardware src/platform src/vocoders
+
 SOURCES += \
-        CRCenc.cpp \
-        vuidupdater.cpp \
-        LogHandler.cpp \
-       Golay24128.cpp \
-        M17Convolution.cpp \
-        SHA256.cpp \
-        YSFConvolution.cpp \
-        YSFFICH.cpp \
-        AudioEnhancer.cpp \
-        audioengine.cpp \
-        cbptc19696.cpp \
-        cgolay2087.cpp \
-        chamming.cpp \
-        crs129.cpp \
-        dcs.cpp \
-        DmrDataCodec.cpp \
-        DmrSmsManager.cpp \
-        dmr.cpp \
-        digispottalk.cpp \
-        pttbuttonmanager.cpp \
-        pttclassifier.cpp \
-        httpmanager.cpp \
-        iax.cpp \
-        imbe_vocoder/aux_sub.cc \
-        imbe_vocoder/basicop2.cc \
-        imbe_vocoder/ch_decode.cc \
-        imbe_vocoder/ch_encode.cc \
-        imbe_vocoder/dc_rmv.cc \
-        imbe_vocoder/decode.cc \
-        imbe_vocoder/dsp_sub.cc \
-        imbe_vocoder/encode.cc \
-        imbe_vocoder/imbe_vocoder.cc \
-        imbe_vocoder/imbe_vocoder_impl.cc \
-        imbe_vocoder/math_sub.cc \
-        imbe_vocoder/pe_lpf.cc \
-        imbe_vocoder/pitch_est.cc \
-        imbe_vocoder/pitch_ref.cc \
-        imbe_vocoder/qnt_sub.cc \
-        imbe_vocoder/rand_gen.cc \
-        imbe_vocoder/sa_decode.cc \
-        imbe_vocoder/sa_encode.cc \
-        imbe_vocoder/sa_enh.cc \
-        imbe_vocoder/tbls.cc \
-        imbe_vocoder/uv_synt.cc \
-        imbe_vocoder/v_synt.cc \
-        imbe_vocoder/v_uv_det.cc \
-        m17.cpp \
-        main.cpp \
-        mode.cpp \
-        nxdn.cpp \
-        p25.cpp \
-        ref.cpp \
-        xrf.cpp \
-        ysf.cpp \
-        QsoReplayEngine.cpp \
-        QsoReplayPlayer.cpp \
-        ReplayWavWriter.cpp \
-        TranscriptionEngine.cpp \
-        NetReminderManager.cpp \
-        appupdate.cpp \
-        configbackup.cpp \
+        src/fec/CRCenc.cpp \
+        src/app/vuidupdater.cpp \
+        src/app/LogHandler.cpp \
+       src/fec/Golay24128.cpp \
+        src/fec/M17Convolution.cpp \
+        src/fec/SHA256.cpp \
+        src/fec/YSFConvolution.cpp \
+        src/fec/YSFFICH.cpp \
+        src/audio/AudioEnhancer.cpp \
+        src/audio/audioengine.cpp \
+        src/fec/cbptc19696.cpp \
+        src/fec/cgolay2087.cpp \
+        src/fec/chamming.cpp \
+        src/fec/crs129.cpp \
+        src/modes/dcs.cpp \
+        src/modes/DmrDataCodec.cpp \
+        src/app/DmrSmsManager.cpp \
+        src/modes/dmr.cpp \
+        src/app/digispottalk.cpp \
+        src/hardware/pttbuttonmanager.cpp \
+        src/hardware/pttclassifier.cpp \
+        src/app/httpmanager.cpp \
+        src/modes/iax.cpp \
+        src/vocoders/imbe_vocoder/aux_sub.cc \
+        src/vocoders/imbe_vocoder/basicop2.cc \
+        src/vocoders/imbe_vocoder/ch_decode.cc \
+        src/vocoders/imbe_vocoder/ch_encode.cc \
+        src/vocoders/imbe_vocoder/dc_rmv.cc \
+        src/vocoders/imbe_vocoder/decode.cc \
+        src/vocoders/imbe_vocoder/dsp_sub.cc \
+        src/vocoders/imbe_vocoder/encode.cc \
+        src/vocoders/imbe_vocoder/imbe_vocoder.cc \
+        src/vocoders/imbe_vocoder/imbe_vocoder_impl.cc \
+        src/vocoders/imbe_vocoder/math_sub.cc \
+        src/vocoders/imbe_vocoder/pe_lpf.cc \
+        src/vocoders/imbe_vocoder/pitch_est.cc \
+        src/vocoders/imbe_vocoder/pitch_ref.cc \
+        src/vocoders/imbe_vocoder/qnt_sub.cc \
+        src/vocoders/imbe_vocoder/rand_gen.cc \
+        src/vocoders/imbe_vocoder/sa_decode.cc \
+        src/vocoders/imbe_vocoder/sa_encode.cc \
+        src/vocoders/imbe_vocoder/sa_enh.cc \
+        src/vocoders/imbe_vocoder/tbls.cc \
+        src/vocoders/imbe_vocoder/uv_synt.cc \
+        src/vocoders/imbe_vocoder/v_synt.cc \
+        src/vocoders/imbe_vocoder/v_uv_det.cc \
+        src/modes/m17.cpp \
+        src/app/main.cpp \
+        src/modes/mode.cpp \
+        src/modes/nxdn.cpp \
+        src/modes/p25.cpp \
+        src/modes/ref.cpp \
+        src/modes/xrf.cpp \
+        src/modes/ysf.cpp \
+        src/audio/QsoReplayEngine.cpp \
+        src/audio/QsoReplayPlayer.cpp \
+        src/audio/ReplayWavWriter.cpp \
+        src/audio/TranscriptionEngine.cpp \
+        src/app/NetReminderManager.cpp \
+        src/app/appupdate.cpp \
+        src/app/configbackup.cpp \
         third_party/whisper/whisper.cpp \
         third_party/whisper/ggml.c \
         third_party/whisper/ggml-alloc.c \
@@ -126,58 +126,62 @@ SOURCES += \
         third_party/whisper/ggml-quants.c
 # Android-specific source files
 android:QT += core-private
-android:SOURCES += androidserialport.cpp android_platform.cpp
+android:SOURCES += src/hardware/androidserialport.cpp src/platform/android_platform.cpp
 
 # Platform notification hooks for desktop (Windows / Linux)
-!android:SOURCES += desktop_platform.cpp
-# Saved-password protection (secretstore.h): Android Keystore via SecretStore.java, Windows DPAPI,
+!android:SOURCES += src/platform/desktop_platform.cpp
+# Saved-password protection (src/app/secretstore.h): Android Keystore via SecretStore.java, Windows DPAPI,
 # plaintext fallback elsewhere.
-HEADERS += secretstore.h settingsimport.h
+HEADERS += src/app/secretstore.h src/app/settingsimport.h
 win32:LIBS += -lcrypt32
 
-SOURCES += serialambe.cpp serialmodem.cpp secretstore.cpp
+SOURCES += src/hardware/serialambe.cpp src/hardware/serialmodem.cpp src/app/secretstore.cpp
 
 
-resources.files = main.qml fontawesome-webfont.ttf \
-                  qtquickcontrols2.conf \
-                  images/digispottalk.png \
-                  images/digispottalk_logo.png \
-                  images/digispottalk_logo_white.png \
-                  ui2026/App2026.qml \
-                  ui2026/theme/Tokens.qml \
-                  ui2026/components/AppCard.qml \
-                  ui2026/components/DrawerItem.qml \
-                  ui2026/components/CollapsibleSection.qml \
-                  ui2026/components/SearchableComboSheet.qml \
-                  ui2026/components/AppTextField.qml \
-                  ui2026/components/FormField.qml \
-                  ui2026/components/ToggleRow.qml \
-                  ui2026/components/ToggleInfoCard.qml \
-                  ui2026/components/ChipToggle.qml \
-                  ui2026/components/SegmentedControl.qml \
-                  ui2026/components/AppButton.qml \
-                  ui2026/components/HeaderAction.qml \
-                  ui2026/components/Toast.qml \
-                  ui2026/components/TxButton.qml \
-                  ui2026/components/AppDialog.qml \
-                  ui2026/components/ChatAvatar.qml \
-                  ui2026/components/ChatPill.qml \
-                  ui2026/components/RoundIconButton.qml \
-                  ui2026/components/ReplayPlayerBar.qml \
-                  ui2026/components/PttButtonAddSheet.qml \
-                  ui2026/components/AuthCheckSheet.qml \
-                  ui2026/components/RecentTgSheet.qml \
-                  ui2026/components/TxEdgeGlow.qml \
-                  ui2026/pages/MainPage.qml \
-                  ui2026/pages/SimplePage.qml \
-                  ui2026/pages/ScanPage.qml \
-                  ui2026/pages/MessagesPage.qml \
-                  ui2026/pages/SettingsPage.qml \
-                  ui2026/pages/QsoPage.qml \
-                  ui2026/pages/NetsPage.qml \
-                  ui2026/pages/LogPage.qml \
-                  ui2026/pages/HostsPage.qml \
-                  ui2026/pages/AboutPage.qml \
+# Folder names here need three or more letters: qmake drops the path of two-letter ones ("ui/").
+resources.files = qml/Main.qml \
+                  qml/AppWindow.qml \
+                  assets/fonts/fontawesome-webfont.ttf \
+                  assets/fonts/Outfit-Regular.ttf \
+                  assets/fonts/Outfit-Medium.ttf \
+                  assets/fonts/Outfit-SemiBold.ttf \
+                  assets/fonts/Outfit-Bold.ttf \
+                  qml/components/BottomNav.qml \
+                  assets/images/digispottalk.png \
+                  qml/theme/Tokens.qml \
+                  qml/components/AppCard.qml \
+                  qml/components/DrawerItem.qml \
+                  qml/components/CollapsibleSection.qml \
+                  qml/components/SearchableComboSheet.qml \
+                  qml/components/AppTextField.qml \
+                  qml/components/FormField.qml \
+                  qml/components/ToggleRow.qml \
+                  qml/components/ToggleInfoCard.qml \
+                  qml/components/ChipToggle.qml \
+                  qml/components/SegmentedControl.qml \
+                  qml/components/AppButton.qml \
+                  qml/components/HeaderAction.qml \
+                  qml/components/Toast.qml \
+                  qml/components/TxButton.qml \
+                  qml/components/AppDialog.qml \
+                  qml/components/ChatAvatar.qml \
+                  qml/components/ChatPill.qml \
+                  qml/components/RoundIconButton.qml \
+                  qml/components/ReplayPlayerBar.qml \
+                  qml/components/PttButtonAddSheet.qml \
+                  qml/components/AuthCheckSheet.qml \
+                  qml/components/RecentTgSheet.qml \
+                  qml/components/TxEdgeGlow.qml \
+                  qml/pages/MainPage.qml \
+                  qml/pages/SimplePage.qml \
+                  qml/pages/ScanPage.qml \
+                  qml/pages/MessagesPage.qml \
+                  qml/pages/SettingsPage.qml \
+                  qml/pages/QsoPage.qml \
+                  qml/pages/NetsPage.qml \
+                  qml/pages/LogPage.qml \
+                  qml/pages/HostsPage.qml \
+                  qml/pages/AboutPage.qml \
                   third_party/sherpa-onnx/models/gtcrn_simple.onnx
 resources.prefix = /$${TARGET}
 RESOURCES += resources
@@ -194,76 +198,76 @@ else: unix:!android: target.path = /opt/$${TARGET}/bin
 !isEmpty(target.path): INSTALLS += target
 
 HEADERS += \
-	CRCenc.h \
-	DMRDefines.h \
-	vuidupdater.h \
-	LogHandler.h \
-	pttbuttonmanager.h \
-	pttclassifier.h \
-     Golay24128.h \
-	M17Convolution.h \
-	M17Defines.h \
-	MMDVMDefines.h \
-	SHA256.h \
-	YSFConvolution.h \
-	YSFFICH.h \
-	AudioEnhancer.h \
-	audioengine.h \
-	cbptc19696.h \
-	cgolay2087.h \
-	chamming.h \
-	crs129.h \
-	dcs.h \
-	DmrDataCodec.h \
-	DmrSmsManager.h \
-	dmr.h \
-	digispottalk.h \
-	httpmanager.h \
-	iax.h \
-	iaxdefines.h \
-	imbe_vocoder/aux_sub.h \
-	imbe_vocoder/basic_op.h \
-	imbe_vocoder/ch_decode.h \
-	imbe_vocoder/ch_encode.h \
-	imbe_vocoder/dc_rmv.h \
-	imbe_vocoder/decode.h \
-	imbe_vocoder/dsp_sub.h \
-	imbe_vocoder/encode.h \
-	imbe_vocoder/globals.h \
-	imbe_vocoder/imbe.h \
-	imbe_vocoder/imbe_vocoder.h \
-	imbe_vocoder/imbe_vocoder_api.h \
-	imbe_vocoder/imbe_vocoder_impl.h \
-	imbe_vocoder/math_sub.h \
-	imbe_vocoder/pe_lpf.h \
-	imbe_vocoder/pitch_est.h \
-	imbe_vocoder/pitch_ref.h \
-	imbe_vocoder/qnt_sub.h \
-	imbe_vocoder/rand_gen.h \
-	imbe_vocoder/sa_decode.h \
-	imbe_vocoder/sa_encode.h \
-	imbe_vocoder/sa_enh.h \
-	imbe_vocoder/tbls.h \
-	imbe_vocoder/typedef.h \
-	imbe_vocoder/typedefs.h \
-	imbe_vocoder/uv_synt.h \
-	imbe_vocoder/v_synt.h \
-	imbe_vocoder/v_uv_det.h \
-	m17.h \
-	mode.h \
-	nxdn.h \
-	p25.h \
-	ref.h \
-	vocoder_plugin.h \
-	xrf.h \
-	ysf.h \
-        QsoReplayCapture.h \
-        QsoReplayEngine.h \
-        QsoReplayPlayer.h \
-        ReplayFileWriter.h \
-        TranscriptionEngine.h \
-        NetReminderManager.h \
-        platform_notifications.h \
+	src/fec/CRCenc.h \
+	src/modes/DMRDefines.h \
+	src/app/vuidupdater.h \
+	src/app/LogHandler.h \
+	src/hardware/pttbuttonmanager.h \
+	src/hardware/pttclassifier.h \
+     src/fec/Golay24128.h \
+	src/fec/M17Convolution.h \
+	src/modes/M17Defines.h \
+	src/modes/MMDVMDefines.h \
+	src/fec/SHA256.h \
+	src/fec/YSFConvolution.h \
+	src/fec/YSFFICH.h \
+	src/audio/AudioEnhancer.h \
+	src/audio/audioengine.h \
+	src/fec/cbptc19696.h \
+	src/fec/cgolay2087.h \
+	src/fec/chamming.h \
+	src/fec/crs129.h \
+	src/modes/dcs.h \
+	src/modes/DmrDataCodec.h \
+	src/app/DmrSmsManager.h \
+	src/modes/dmr.h \
+	src/app/digispottalk.h \
+	src/app/httpmanager.h \
+	src/modes/iax.h \
+	src/modes/iaxdefines.h \
+	src/vocoders/imbe_vocoder/aux_sub.h \
+	src/vocoders/imbe_vocoder/basic_op.h \
+	src/vocoders/imbe_vocoder/ch_decode.h \
+	src/vocoders/imbe_vocoder/ch_encode.h \
+	src/vocoders/imbe_vocoder/dc_rmv.h \
+	src/vocoders/imbe_vocoder/decode.h \
+	src/vocoders/imbe_vocoder/dsp_sub.h \
+	src/vocoders/imbe_vocoder/encode.h \
+	src/vocoders/imbe_vocoder/globals.h \
+	src/vocoders/imbe_vocoder/imbe.h \
+	src/vocoders/imbe_vocoder/imbe_vocoder.h \
+	src/vocoders/imbe_vocoder/imbe_vocoder_api.h \
+	src/vocoders/imbe_vocoder/imbe_vocoder_impl.h \
+	src/vocoders/imbe_vocoder/math_sub.h \
+	src/vocoders/imbe_vocoder/pe_lpf.h \
+	src/vocoders/imbe_vocoder/pitch_est.h \
+	src/vocoders/imbe_vocoder/pitch_ref.h \
+	src/vocoders/imbe_vocoder/qnt_sub.h \
+	src/vocoders/imbe_vocoder/rand_gen.h \
+	src/vocoders/imbe_vocoder/sa_decode.h \
+	src/vocoders/imbe_vocoder/sa_encode.h \
+	src/vocoders/imbe_vocoder/sa_enh.h \
+	src/vocoders/imbe_vocoder/tbls.h \
+	src/vocoders/imbe_vocoder/typedef.h \
+	src/vocoders/imbe_vocoder/typedefs.h \
+	src/vocoders/imbe_vocoder/uv_synt.h \
+	src/vocoders/imbe_vocoder/v_synt.h \
+	src/vocoders/imbe_vocoder/v_uv_det.h \
+	src/modes/m17.h \
+	src/modes/mode.h \
+	src/modes/nxdn.h \
+	src/modes/p25.h \
+	src/modes/ref.h \
+	src/vocoders/vocoder_plugin.h \
+	src/modes/xrf.h \
+	src/modes/ysf.h \
+        src/audio/QsoReplayCapture.h \
+        src/audio/QsoReplayEngine.h \
+        src/audio/QsoReplayPlayer.h \
+        src/audio/ReplayFileWriter.h \
+        src/audio/TranscriptionEngine.h \
+        src/app/NetReminderManager.h \
+        src/platform/platform_notifications.h \
         third_party/whisper/whisper.h \
         third_party/whisper/ggml.h \
         third_party/whisper/ggml-alloc.h \
@@ -274,43 +278,42 @@ HEADERS += \
 
 !contains(DEFINES, USE_EXTERNAL_CODEC2){
 HEADERS += \
-	codec2/codec2_api.h \
-	codec2/codec2_internal.h \
-	codec2/defines.h \
-	codec2/kiss_fft.h \
-	codec2/lpc.h \
-	codec2/nlp.h \
-	codec2/qbase.h \
-	codec2/quantise.h
+	src/vocoders/codec2/codec2_api.h \
+	src/vocoders/codec2/codec2_internal.h \
+	src/vocoders/codec2/defines.h \
+	src/vocoders/codec2/kiss_fft.h \
+	src/vocoders/codec2/lpc.h \
+	src/vocoders/codec2/nlp.h \
+	src/vocoders/codec2/qbase.h \
+	src/vocoders/codec2/quantise.h
 SOURCES += \
-	codec2/codebooks.cpp \
-	codec2/codec2.cpp \
-	codec2/kiss_fft.cpp \
-	codec2/lpc.cpp \
-	codec2/nlp.cpp \
-	codec2/pack.cpp \
-	codec2/qbase.cpp \
-	codec2/quantise.cpp
+	src/vocoders/codec2/codebooks.cpp \
+	src/vocoders/codec2/codec2.cpp \
+	src/vocoders/codec2/kiss_fft.cpp \
+	src/vocoders/codec2/lpc.cpp \
+	src/vocoders/codec2/nlp.cpp \
+	src/vocoders/codec2/pack.cpp \
+	src/vocoders/codec2/qbase.cpp \
+	src/vocoders/codec2/quantise.cpp
 }
 contains(DEFINES, USE_EXTERNAL_CODEC2){
 LIBS += -lcodec2
 }
 !contains(DEFINES, VOCODER_PLUGIN){
 HEADERS += \
-	mbe/mbevocoder.h \
-	mbe/vocoder_plugin.h \
-	mbe/vocoder_plugin_api.h \
-	mbe/vocoder_tables.h
+	src/vocoders/mbe/mbevocoder.h \
+	src/vocoders/mbe/vocoder_plugin.h \
+	src/vocoders/mbe/vocoder_plugin_api.h \
+	src/vocoders/mbe/vocoder_tables.h
 SOURCES += \
-	mbe/vocoder_plugin.cpp
+	src/vocoders/mbe/vocoder_plugin.cpp
 }
 
-android:HEADERS += androidserialport.h
-HEADERS += serialambe.h serialmodem.h
+android:HEADERS += src/hardware/androidserialport.h
+HEADERS += src/hardware/serialambe.h src/hardware/serialmodem.h
 # Android version name/code come from DIGISPOTTALK_VERSION at the top of this file.
 android:ANDROID_VERSION_NAME = $$DIGISPOTTALK_VERSION
 android:ANDROID_VERSION_CODE = $$DIGISPOTTALK_VERSION_CODE
-android:DEFINES += APP_VERSION=\\\"$${DIGISPOTTALK_VERSION}\\\"
 # The SDK levels are read by scripts/build-android.sh (androiddeployqt --android-platform)
 # and the CI workflow, so this is the only place to change them.
 android:ANDROID_MIN_SDK_VERSION = 31

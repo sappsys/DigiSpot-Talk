@@ -31,12 +31,8 @@ public class RadioService extends Service {
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         PlatformBridge.ensureChannels(this);
-        int icon = getApplicationInfo().icon;
-        if (icon == 0) {
-            icon = android.R.drawable.stat_sys_headset;
-        }
         Notification notification = new Notification.Builder(this, PlatformBridge.CHANNEL_LISTEN)
-                .setSmallIcon(icon)
+                .setSmallIcon(R.drawable.ic_notification)
                 .setContentTitle("DigiSpot Talk")
                 .setContentText("Listening")
                 .setOngoing(true)

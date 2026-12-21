@@ -18,13 +18,9 @@ Set-Location $root
 
 # --- Version: derived from DigiSpotTalk.pro, same rules as scripts/version.sh -------
 $pro = Get-Content (Join-Path $root "DigiSpotTalk.pro")
-$upLine = $pro | Where-Object { $_ -match '^DIGISPOTTALK_UPSTREAM_VERSION\s*=\s*(\S+)' } | Select-Object -First 1
-if (-not $upLine) { throw "DIGISPOTTALK_UPSTREAM_VERSION not found in DigiSpotTalk.pro" }
-$null = $upLine -match '^DIGISPOTTALK_UPSTREAM_VERSION\s*=\s*(\S+)'; $upstream = $Matches[1]
-$letterLine = $pro | Where-Object { $_ -match '^DIGISPOTTALK_LETTER\s*=\s*([a-z])\s*$' } | Select-Object -First 1
-if (-not $letterLine) { throw "DIGISPOTTALK_LETTER (a..z) not found in DigiSpotTalk.pro" }
-$null = $letterLine -match '^DIGISPOTTALK_LETTER\s*=\s*([a-z])'; $letter = $Matches[1]
-$ver = "$upstream$letter"
+$verLine = $pro | Where-Object { $_ -match '^DIGISPOTTALK_VERSION\s*=\s*(\d+\.\d+\.\d+)\s*$' } | Select-Object -First 1
+if (-not $verLine) { throw "DIGISPOTTALK_VERSION (like 1.0.0) not found in DigiSpotTalk.pro" }
+$null = $verLine -match '^DIGISPOTTALK_VERSION\s*=\s*(\d+\.\d+\.\d+)'; $ver = $Matches[1]
 Write-Host "Building DigiSpot Talk $ver for Windows x64 (MinGW)"
 
 # --- Qt kit: MinGW only ---------------------------------------------------------
@@ -64,7 +60,7 @@ if (Test-Path $dist) { Remove-Item -Recurse -Force $dist }
 New-Item -ItemType Directory -Force -Path $dist | Out-Null
 Copy-Item $exe.FullName (Join-Path $dist "DigiSpotTalk.exe")
 
-& $windeployqt --release --qmldir (Join-Path $root "ui2026") --compiler-runtime (Join-Path $dist "DigiSpotTalk.exe")
+& $windeployqt --release --qmldir (Join-Path $root "qml") --compiler-runtime (Join-Path $dist "DigiSpotTalk.exe")
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 # Neural TX clarity (sherpa-onnx / onnxruntime). Linked at build time; ship beside the EXE.

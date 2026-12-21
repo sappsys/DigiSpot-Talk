@@ -15,12 +15,7 @@ android/.gradle/
 android/.idea/
 android/local.properties
 android/release/
-dist/*.apk
-dist/*.sha256
-dist/*-windows-x64/
-dist/*-windows-x64.zip
-dist/*-windows-x64-setup.exe
-build/windows/
+dist/
 
 # Local AI assistant notes (project docs belong in README.md)
 CLAUDE.md

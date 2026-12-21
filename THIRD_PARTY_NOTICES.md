@@ -19,11 +19,12 @@ Windows package folder. Exact binary versions and SHA-256 checksums are in
 | GTCRN speech-enhancement model (`gtcrn_simple.onnx`) | as shipped by sherpa-onnx | MIT (upstream repository) | `third_party/sherpa-onnx/models/` | `third_party/sherpa-onnx/NOTICE` |
 | whisper.cpp / ggml (source) | not recorded | MIT | `third_party/whisper/` | `third_party/whisper/LICENSE` |
 | usb-serial-for-android (source) | 3.x line | MIT | `android/src/main/java/com/hoho/` | `android/src/main/java/com/hoho/LICENSE.txt` |
-| Codec 2 (source, M17) | — | LGPL-2.1 | `codec2/` | file headers; https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html |
-| mbelib-derived AMBE decoder (source) | — | ISC | `mbe/` | file headers |
-| IMBE vocoder (source, P25; from OP25) | — | GPL-3.0-or-later | `imbe_vocoder/` | file headers |
-| MMDVM FEC / protocol helpers by G4KLX and others (source) | — | GPL-2.0-or-later | `Golay24128.*`, `cbptc19696.*`, `cgolay2087.*`, `chamming.*`, `crs129.*`, `YSF*`, `M17*`, `DMRDefines.h`, … | file headers |
-| Font Awesome webfont | 4.7.0 | SIL OFL 1.1 | `fontawesome-webfont.ttf` | https://openfontlicense.org |
+| Codec 2 (source, M17) | — | LGPL-2.1 | `src/vocoders/codec2/` | file headers; https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html |
+| mbelib-derived AMBE decoder (source) | — | ISC | `src/vocoders/mbe/` | file headers |
+| IMBE vocoder (source, P25; from OP25) | — | GPL-3.0-or-later | `src/vocoders/imbe_vocoder/` | file headers |
+| MMDVM FEC / protocol helpers by G4KLX and others (source) | — | GPL-2.0-or-later | `src/fec/`, and parts of `src/modes/` | file headers |
+| Font Awesome webfont | 4.7.0 | SIL OFL 1.1 | `assets/fonts/fontawesome-webfont.ttf` | https://openfontlicense.org |
+| Outfit typeface (static instances made from the variable font) | — | SIL OFL 1.1 | `assets/fonts/Outfit-*.ttf` | `assets/fonts/Outfit-OFL.txt` |
 
 ## Shipped with the binaries but not stored here
 

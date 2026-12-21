@@ -266,11 +266,7 @@ public final class PlatformBridge {
 
     private static Notification.Builder notification(Context context, String channel, String title, String body) {
         Notification.Builder builder = new Notification.Builder(context, channel);
-        int icon = context.getApplicationInfo().icon;
-        if (icon == 0) {
-            icon = android.R.drawable.stat_sys_headset;
-        }
-        return builder.setSmallIcon(icon)
+        return builder.setSmallIcon(R.drawable.ic_notification)
                 .setContentTitle(title == null ? "DigiSpot Talk" : title)
                 .setContentText(body == null ? "" : body)
                 .setStyle(new Notification.BigTextStyle().bigText(body == null ? "" : body));

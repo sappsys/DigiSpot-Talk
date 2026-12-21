@@ -1,7 +1,7 @@
 # Windows packaging
 
 Windows is a first-class target of this product tree, same idea as `android/`:
-shared radio + `ui2026` QML, with packaging and Windows-only glue living here.
+shared radio code (`src/`) and interface (`qml/`), with packaging and Windows-only glue living here.
 
 ## What you get
 
@@ -17,7 +17,7 @@ dist/DigiSpot-Talk-<version>-windows-x64/
 
 That **folder** is the package of record (rsync it, run it, ship it). The build script also writes `dist/DigiSpot-Talk-<version>-windows-x64.zip` **from that folder** so the zip never drifts, plus `…zip.sha256` (sha256sum format) to publish beside it. With `-Installer` it also builds `dist/DigiSpot-Talk-<version>-windows-x64-setup.exe` and its `.sha256`. Users do not need Qt installed.
 
-A single statically linked EXE is out of scope for v1.
+A single statically linked EXE is not planned.
 
 ## Requirements
 
@@ -64,7 +64,7 @@ The installer's `AppId` is intentionally unchanged from earlier releases so new 
 
 ## Version and feature parity
 
-Windows uses the same product letter as Android. Bump `DIGISPOTTALK_LETTER` at the top of `DigiSpotTalk.pro` once for the product line when you publish (everything else is derived; `scripts/check-versions.sh` verifies it); record both [CHANGELOG-Android.md](../CHANGELOG-Android.md) and [CHANGELOG-Windows.md](../CHANGELOG-Windows.md). Shared features added on either platform are brought across to the other before that letter ships, unless a changelog note marks them as platform-only.
+Windows and Android always ship the same version, set once as `DIGISPOTTALK_VERSION` at the top of `DigiSpotTalk.pro` (`scripts/check-versions.sh` verifies everything derived from it). Record changes in [CHANGELOG.md](../CHANGELOG.md) and mark anything that applies to one platform only.
 
 ## Not in the Windows build
 

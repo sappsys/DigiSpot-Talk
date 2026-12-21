@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Verify that every place that shows or embeds the product version agrees with
-# DigiSpotTalk.pro (DIGISPOTTALK_UPSTREAM_VERSION + DIGISPOTTALK_LETTER). Run before tagging a
+# DigiSpotTalk.pro (DIGISPOTTALK_VERSION). Run before tagging a
 # release and in CI. Exits non-zero on the first class of mismatch it finds.
 set -euo pipefail
 root=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
@@ -27,16 +27,14 @@ if grep -nE '^#define[[:space:]]+MyAppVersion[[:space:]]+"[0-9]' windows/install
 fi
 
 # 3. Build scripts must not fall back to a stale version.
-if grep -nE '(ver|\$ver)[[:space:]]*=[[:space:]]*"?0\.[0-9]+\.[0-9]+[a-z]?"?' scripts/*.sh scripts/*.ps1 | grep -v 'check-versions.sh'; then
+if grep -nE '(ver|\$ver)[[:space:]]*=[[:space:]]*"?[0-9]+\.[0-9]+\.[0-9]+"?' scripts/*.sh scripts/*.ps1 | grep -v 'check-versions.sh'; then
     err "a build script contains a fallback version literal"
 fi
 
-# 4. Both changelogs must mention the current letter (Unreleased note or a heading).
-for f in CHANGELOG-Android.md CHANGELOG-Windows.md; do
-    if ! grep -qF "$ver" "$f"; then
-        err "$f does not mention $ver"
-    fi
-done
+# 4. The changelog must have a heading for this version.
+if ! grep -qE "^## ${ver//./\\.}( |$)" CHANGELOG.md; then
+    err "CHANGELOG.md has no '## $ver' heading"
+fi
 
 # 5. If a deployment settings file exists from a previous qmake run, it must agree.
 for j in build/android/android-DigiSpotTalk-deployment-settings.json build/verify-android/android-DigiSpotTalk-deployment-settings.json; do

@@ -2,7 +2,7 @@
 ; scripts/build-windows.ps1. Compile after the dist\DigiSpot-Talk-<ver>-windows-x64
 ; folder exists. The version is NOT written here: it comes from DigiSpotTalk.pro.
 ;   scripts/build-windows.ps1 -Installer      (passes it automatically), or
-;   ISCC /DMyAppVersion=0.45.07d windows\installer\DigiSpotTalk.iss
+;   ISCC /DMyAppVersion=1.0.0 windows\installer\DigiSpotTalk.iss
 ; Get the current value with: bash scripts/version.sh
 
 #ifndef MyAppVersion

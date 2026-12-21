@@ -82,8 +82,8 @@ cd "$build"
 "$QT_ANDROID/bin/qmake" "$root/DigiSpotTalk.pro" -spec android-clang CONFIG+=release
 
 # qmake puts APP_VERSION into DEFINES, but make will not rebuild .o files when only
-# those defines change. Invalidate objects when the Android letter version moves so
-# About / get_software_build() cannot keep showing the previous letter.
+# those defines change. Invalidate objects when the version moves so
+# About / get_software_build() cannot keep showing the previous version.
 stamp=$build/.app-version-stamp
 if [ ! -f "$stamp" ] || [ "$(cat "$stamp")" != "$ver" ]; then
     echo "Version stamp $ver: rebuilding objects so APP_VERSION matches."
@@ -143,7 +143,7 @@ python3 - "$apk_dst" <<'PY'
 import sys, zlib, zipfile
 apk = sys.argv[1]
 needles = (
-    b"Android build - V",
+    b"Part of the DigiSpot family",
     b"Modification Copyright (C) 2026 M8NLR",
     b"Available update",
     b"73 de M8NLR",

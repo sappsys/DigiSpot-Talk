@@ -1,12 +1,45 @@
+![DigiSpot Talk](docs/images/banner.png)
+
 # DigiSpot Talk
 
-DigiSpot Talk is a free, GPL digital voice client for amateur radio, for **Android** and **Windows**: DMR (BrandMeister, TGIF), YSF, M17, P25, NXDN, D-STAR and AllStar. You need an amateur licence. The app talks to the network the way a hotspot would.
+**Talk on the amateur digital voice networks from your phone or PC, with no radio or hotspot needed.** DigiSpot Talk is a free, open-source client for **Android** and **Windows**. It supports DMR (BrandMeister, TGIF), D-STAR, YSF, P25, NXDN, M17 and AllStar. You need an amateur radio licence to use it.
 
-It is based on [DroidStar](https://github.com/nostar/DroidStar) by Doug McLain and on VU3LVO's [Droidstar-DMR](https://github.com/rohithzmoi/Droidstar-DMR), upstream version **0.45.07**. The current public release is **0.45.07f** (Android APK and Windows x64 zip), the first one called DigiSpot Talk. Up to 0.45.07e this project was called *DroidStar Android*, and those older releases keep that name. DigiSpot Talk is a separate project, not an official DroidStar release.
+### [Download the latest release](https://github.com/sappsys/DigiSpot-Talk/releases/latest)
+
+| | |
+|---|---|
+| **Android 12 or later** (arm64) | Download the `.apk` and open it on your phone |
+| **Windows 10 1809 or later** (x64) | Download the `.zip`, unzip it and run `DigiSpotTalk.exe` |
+
+![DigiSpot Talk on a phone: home, scan, settings and about](docs/images/phone.png)
+
+![DigiSpot Talk on a PC](docs/images/desktop.png)
+
+## What it does
+
+- **Simple or full controls.** The simple home page has a mode, a server, a talkgroup and a talk button. One switch at the top shows everything else.
+- **Live scan.** See which BrandMeister talkgroups are active and jump to one, or follow your favourites.
+- **DMR messages, QSO log and net reminders.**
+- **QSO Replay** records recent overs so you can hear them again.
+- **On-device extras:** live transcription and neural transmit noise reduction, with no cloud service.
+- **Hardware support:** push-to-talk buttons, USB AMBE vocoders and MMDVM modems.
+
+## Part of the DigiSpot family
+
+DigiSpot Talk is the companion to **[DigiSpot](https://github.com/sappsys/DigiSpot-Release)**, a multi-mode digital voice hotspot and gateway for the Raspberry Pi.
+
+DigiSpot turns a Pi and an MMDVM-type modem board into a complete hotspot that you set up from a web page, with no Linux knowledge needed. It covers DMR, D-STAR, YSF, P25, NXDN, M17 and EchoLink, can link between modes, and has a live web dashboard and updates that roll back if something goes wrong. It is free to use.
+
+| | Use it when |
+|---|---|
+| **DigiSpot** ([download](https://github.com/sappsys/DigiSpot-Release), [website](https://www.digispot.uk/)) | You have a digital radio and want your own hotspot |
+| **DigiSpot Talk** (this project) | You want to talk from a phone or PC |
+
+They work independently: you do not need one to use the other. DigiSpot itself is closed-source freeware; DigiSpot Talk is open source under the GPL.
 
 ## Moving from DroidStar
 
-DigiSpot Talk installs as a **separate app**, and DroidStar will **not** update to it by itself. To move your settings across:
+DigiSpot Talk installs as a **separate app**, and the older *DroidStar Android* builds from this project will **not** update to it by itself. To move your settings across:
 
 1. In DroidStar, open **About → Settings** and export your settings to a file.
 2. Install DigiSpot Talk from the [releases page](https://github.com/sappsys/DigiSpot-Talk/releases).
@@ -20,14 +53,12 @@ The file carries your station details, network passwords, custom hosts, and rece
 ## Credit
 
 - **Doug McLain, AD8DP** wrote the original DroidStar: [nostar/DroidStar](https://github.com/nostar/DroidStar).
-- **Rohith Namboothiri, VU3LVO** develops the version this app is built from: [rohithzmoi/Droidstar-DMR](https://github.com/rohithzmoi/Droidstar-DMR), with its [changelog](https://www.vu3lvo.com/droidstar/changelog).
+- **Rohith Namboothiri, VU3LVO** develops the version this app was built from (0.45.07): [rohithzmoi/Droidstar-DMR](https://github.com/rohithzmoi/Droidstar-DMR), with its [changelog](https://www.vu3lvo.com/droidstar/changelog).
 - **VU2TBR (T. Bala)** is credited by VU3LVO for the feedback that shaped much of what is in 0.45.07.
 
 Please report problems with DigiSpot Talk here, not to the DroidStar authors.
 
-## Versions
-
-Android and Windows share one product letter for this line: `0.45.07a`, then `b`, through `z`. Further builds of the same upstream version use the next letter on both platforms together. The Android package code is `450700` plus the letter index (`a` is `450701`) so each letter upgrades in place. The next upstream version, `0.45.08`, can start at `450800`. Shared features added on Android or Windows are brought across to the other before the next letter ships, unless a changelog note marks them as platform-only.
+DigiSpot Talk is a separate project, not an official DroidStar release.
 
 ## Building
 
@@ -43,7 +74,7 @@ Shared radio modes, keyboard PTT, QSO replay (saved as WAV), and Neural AI TX cl
 
 ### Windows (desktop)
 
-Windows uses the same shared radio code and `ui2026` UI, plus Qt SerialPort for USB AMBE / MMDVM dongles (the nostar desktop path). Packaging mirrors Android: see [windows/README.md](windows/README.md). It needs the Qt 6.11.3 **MinGW** x64 kit and runs on Windows 10 1809 or later (MSVC kits are not supported, because the project links MinGW import libraries). On Windows, or under Wine:
+Windows uses the same shared radio code and interface, plus Qt SerialPort for USB AMBE / MMDVM dongles (the original DroidStar desktop path). Packaging mirrors Android: see [windows/README.md](windows/README.md). It needs the Qt 6.11.3 **MinGW** x64 kit and runs on Windows 10 1809 or later (MSVC kits are not supported, because the project links MinGW import libraries). On Windows, or under Wine:
 
 ```
 powershell -ExecutionPolicy Bypass -File scripts/build-windows.ps1 [-Installer]
@@ -51,54 +82,66 @@ powershell -ExecutionPolicy Bypass -File scripts/build-windows.ps1 [-Installer]
 
 That writes a self-contained folder under `dist/DigiSpot-Talk-<version>-windows-x64/` (`windeployqt`; no Qt install needed on the user’s PC), then builds the `.zip` and its `.sha256` from that folder so both stay in line. `-Installer` also compiles `windows/installer/DigiSpotTalk.iss` with the version passed in.
 
-### Versions, tests and CI
+### Versions
 
-The version lives in one place: `DIGISPOTTALK_UPSTREAM_VERSION` and `DIGISPOTTALK_LETTER` at the top of `DigiSpotTalk.pro`. The Android version name and package code, `APP_VERSION` on both platforms, the installer and the `dist/` file names are all derived from them. `scripts/version.sh` prints the result and `scripts/check-versions.sh` fails if anything disagrees (it also requires both changelogs to mention the current letter). GitHub Actions (`.github/workflows/ci.yml`) runs that check, the Qt Test suite under `tests/`, an unsigned Android build and a 16 KB page-alignment check, on every push to `Main` and on release tags.
+Versions are `1.a.b`, and Android and Windows always share the same one:
 
-Run the tests locally with `tests/run-tests.sh` (Qt 6.11.3 `gcc_64` kit); `SANITIZE=1 tests/run-tests.sh` adds the address and undefined-behaviour sanitizers.
+- **`b`, the patch**, goes up for fixes and small improvements. This is the usual step.
+- **`a`, the sub-release**, goes up for major changes, and `b` goes back to 0.
+
+The version is set in one place: `DIGISPOTTALK_VERSION` at the top of `DigiSpotTalk.pro`. The Android package code (`1.2.13` becomes `1002013`), the version shown in the app, the installer and the `dist/` file names all come from it. `scripts/version.sh` prints it, and `scripts/check-versions.sh` fails if anything disagrees or if [CHANGELOG.md](CHANGELOG.md) has no entry for it.
+
+Releases before 1.0.0 used lettered versions that followed DroidStar (`0.45.07a` to `0.45.07f`). Their notes are in [docs/history](docs/history).
+
+### Tests and CI
+
+`tests/run-tests.sh` runs the unit tests (Qt 6.11.3 `gcc_64` kit); `SANITIZE=1 tests/run-tests.sh` adds the address and undefined-behaviour sanitizers. GitHub Actions runs the version check, the tests, an unsigned Android build and a 16 KB page-alignment check on every push to `Main` and on release tags.
 
 ### Releasing
 
-1. Move the "Unreleased" notes in both changelogs under the letter being released, update the public version in this README, and run `scripts/check-versions.sh`.
+1. Set `DIGISPOTTALK_VERSION`, add the version to `CHANGELOG.md`, and run `scripts/check-versions.sh`.
 2. Commit, then build both platforms.
-3. Push `Main`, then push the tag: `git tag <version> && git push origin <version>`. The tag must match `scripts/version.sh`; it starts a CI run on the released commit.
-4. When CI passes, run `gh release create <version>` with the APK, the Windows zip and their `.sha256` files.
-5. Bump `DIGISPOTTALK_LETTER` and add a new "Unreleased" note. Keep that commit local until the next release, so the public `Main` always builds the released version.
+3. Push `Main`, then the tag: `git tag v<version> && git push origin v<version>`. The tag must match `scripts/version.sh --tag`.
+4. When CI passes, run `gh release create v<version>` with the APK, the Windows zip and their `.sha256` files.
 
-What 0.45.07 added upstream — QSO Replay, hardware PTT, Simple mode, the BrandMeister and TGIF password check, and the rest of that release — is described in VU3LVO's [changelog](https://www.vu3lvo.com/droidstar/changelog). Each Android letter is recorded in [CHANGELOG-Android.md](CHANGELOG-Android.md); each Windows letter in [CHANGELOG-Windows.md](CHANGELOG-Windows.md).
+Keep a version bump local until the release it belongs to, so the public `Main` always builds the released version.
 
 ## Working on the code
 
 | Path | Purpose |
 |---|---|
-| `main.cpp`, `digispottalk.*` | App entry and the main controller exposed to QML |
-| `mode.*` | Base class for the protocol modes; each mode runs on its own thread |
-| `dmr.*`, `ysf.*`, `m17.*`, `p25.*`, `nxdn.*`, `ref.*`, `xrf.*`, `dcs.*`, `iax.*` | Network protocol modes |
-| `mbe/`, `imbe_vocoder/`, `codec2/` | Software vocoders |
-| `audioengine.*`, `AudioEnhancer.*` | Audio I/O, RX jitter buffer, AGC, Neural TX clarity |
-| `TranscriptionEngine.*`, `QsoReplay*` | On-device speech-to-text; QSO capture and playback |
-| `serialambe.*`, `serialmodem.*`, `androidserialport.*` | USB AMBE vocoders and MMDVM modems |
-| `ui2026/` | The QML UI; new files must be added to the resources in `DigiSpotTalk.pro` |
-| `android/`, `windows/`, `scripts/` | Platform packaging and build scripts |
-| `third_party/`, `tests/` | Bundled libraries; Qt Test suite |
+| `src/app/` | Start-up, the main controller exposed to QML, settings, downloads, updates, messages, log |
+| `src/modes/` | The network protocols: DMR, YSF, D-STAR, P25, NXDN, M17, AllStar. Each runs on its own thread |
+| `src/fec/` | Error correction and checksums |
+| `src/audio/` | Audio input and output, transmit clean-up, transcription, QSO Replay |
+| `src/vocoders/` | Software vocoders: AMBE, IMBE, Codec 2 |
+| `src/hardware/` | USB AMBE vocoders, MMDVM modems, push-to-talk buttons |
+| `src/platform/` | Android and desktop specifics |
+| `qml/` | The interface: `pages/`, `components/`, and colours and sizes in `theme/Tokens.qml` |
+| `assets/` | Fonts and images built into the app |
+| `android/`, `windows/` | Packaging for each platform |
+| `scripts/`, `tests/` | Build and version scripts; unit tests |
+| `third_party/` | Bundled libraries |
+| `docs/` | README images and the old changelogs |
 
+- List new QML files and assets in the resources in `DigiSpotTalk.pro`. Don't give a resource folder a two-letter name: qmake drops the path.
 - Never log passwords, tokens or full login packets. Release builds drop debug and info messages; set `DIGISPOTTALK_VERBOSE_LOG=1` to bring them back.
-- Store passwords through `secretstore.*`, never as new plain-text settings. Saved BrandMeister and TGIF passwords only go to the masters allow-listed in `digispottalk.cpp`.
+- Store passwords through `secretstore.*`, never as new plain-text settings. Saved BrandMeister and TGIF passwords only go to the masters allow-listed in `src/app/digispottalk.cpp`.
 - Treat every network and serial byte as untrusted: check lengths before reading, and drop datagrams that are not from the connected peer (`Mode::is_from_peer`).
 - Record new or updated binaries in `third_party/VERSIONS` and `THIRD_PARTY_NOTICES.md`. They are in plain git, because GitHub refuses Git LFS uploads to a public fork.
 - If you add an on-device data directory that should stay out of cloud backup, add it to `android/res/xml/data_extraction_rules.xml` and `backup_rules.xml`.
 
 ## Taking upstream updates
 
-`upstream` is [rohithzmoi/Droidstar-DMR](https://github.com/rohithzmoi/Droidstar-DMR), branch `Main`. This project has renamed files and classes and removed the iOS code, so a plain merge will conflict. Look at what changed and bring over the parts that matter:
+DigiSpot Talk has its own version numbers, but fixes can still be brought over from [rohithzmoi/Droidstar-DMR](https://github.com/rohithzmoi/Droidstar-DMR) (branch `Main`). Files have moved, so a plain merge will conflict. Look at what changed and port the parts that matter:
 
 ```
+git remote add upstream https://github.com/rohithzmoi/Droidstar-DMR.git   # once
 git fetch upstream
-git log --oneline Main..upstream/Main
-git diff <old-upstream> upstream/Main -- '*.cpp' '*.h' ui2026
+git diff <last-ported-commit> upstream/Main -- '*.cpp' '*.h' ui2026
 ```
 
-When a new upstream version has been brought over, set `DIGISPOTTALK_UPSTREAM_VERSION` to it and `DIGISPOTTALK_LETTER` back to `a` in `DigiSpotTalk.pro`. Update both changelogs, run `scripts/check-versions.sh`, then rebuild both platforms.
+The last upstream version brought over is **0.45.07**. Its `ui2026/` folder is `qml/` here, and its top-level sources are under `src/`.
 
 ## License
 

@@ -3,10 +3,10 @@ name: CI
 on:
   push:
     branches: [Main, main]
-    # Release tags (0.45.07d style), so the exact released commit is always checked.
+    # Release tags (v1.0.0 style), so the exact released commit is always checked.
     # Push the tag with git before `gh release create`; a tag the release API creates
     # may not start a run.
-    tags: ['[0-9]+.[0-9]+.[0-9]+[a-z]']
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
   pull_request:
   workflow_dispatch:
 
@@ -30,7 +30,7 @@ jobs:
       - name: Release tag matches DigiSpotTalk.pro
         if: startsWith(github.ref, 'refs/tags/')
         run: |
-          ver=$(bash scripts/version.sh)
+          ver=$(bash scripts/version.sh --tag)
           if [ "$GITHUB_REF_NAME" != "$ver" ]; then
             echo "::error::Tag $GITHUB_REF_NAME does not match DigiSpotTalk.pro version $ver"
             exit 1
