@@ -4,6 +4,10 @@ Android and Windows share each version. Changes that apply to one platform only 
 
 Older lettered releases (up to 0.45.07f): [Android](docs/history/DroidStar-Android-0.45.md), [Windows](docs/history/DroidStar-Windows-0.45.md).
 
+## 1.0.3
+
+- No changes to the app itself. This is the first version that 1.0.2 on Windows can install by itself, published to try that out.
+
 ## 1.0.2
 
 - **Windows:** the app tells you when a new version is out and can install it for you: it downloads the release, checks it, replaces its own files and restarts. About has the same Update button as on Android. This works for versions after 1.0.2; get 1.0.2 itself from the releases page.
