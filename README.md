@@ -1,30 +1,39 @@
-# DroidStar Android
+# DigiSpot Talk
 
-Android builds of [DroidStar](https://github.com/nostar/DroidStar), tracking upstream **0.45.07**. The current public release is **0.45.07e** (Android APK and Windows x64 zip).
+DigiSpot Talk is a free, GPL digital voice client for amateur radio, for **Android** and **Windows**: DMR (BrandMeister, TGIF), YSF, M17, P25, NXDN, D-STAR and AllStar. You need an amateur licence. The app talks to the network the way a hotspot would.
 
-DroidStar is a free, GPL digital ham radio app: DMR on BrandMeister, YSF, M17, P25, NXDN, D-STAR, and AllStar. You need an amateur licence. The phone talks to the network the way a hotspot would.
+It is based on [DroidStar](https://github.com/nostar/DroidStar) by Doug McLain and on VU3LVO's [Droidstar-DMR](https://github.com/rohithzmoi/Droidstar-DMR), upstream version **0.45.07**. This project was called *DroidStar Android* until 0.45.07e, and that release is still published under the old name. DigiSpot Talk is a separate project, not an official DroidStar release.
 
-This repository puts Android back on that line. Upstream stopped shipping Android and continues the iPhone and iPad app. We take those updates and bundle them into our Android build. The phone app is still named **DroidStar**, package `org.dudetronics.droidstar`, so a new build replaces the previous one. This repository is the Android line, not the official iOS app.
+## Moving from DroidStar
+
+DigiSpot Talk installs as a **separate app**, and DroidStar will **not** update to it by itself. To move your settings across:
+
+1. In DroidStar, open **About → Settings** and export your settings to a file.
+2. Install DigiSpot Talk from the [releases page](https://github.com/sappsys/DigiSpot-Talk/releases).
+3. In DigiSpot Talk, open **About → Settings** and restore that file. The app restarts with your settings.
+4. Check that it connects, then uninstall DroidStar and delete the exported file.
+
+**The exported file contains your passwords in readable form**, so keep it private.
+
+The file carries your station details, network passwords, custom hosts, and recent and favourite talkgroups. It does not carry net reminders, messages, the QSO log, QSO replays or downloaded speech models. On Windows, some display preferences also go back to their defaults. Copy anything you want to keep before you uninstall DroidStar.
 
 ## Credit
 
-- **Doug McLain** wrote the original DroidStar: [nostar/DroidStar](https://github.com/nostar/DroidStar).
-- **Rohith Namboothiri, VU3LVO** maintains the current app and the iOS work these builds are made from: [rohithzmoi/Droidstar-DMR](https://github.com/rohithzmoi/Droidstar-DMR), [vu3lvo.com/droidstar](https://vu3lvo.com/droidstar), changelog at [vu3lvo.com/droidstar/changelog](https://www.vu3lvo.com/droidstar/changelog).
+- **Doug McLain, AD8DP** wrote the original DroidStar: [nostar/DroidStar](https://github.com/nostar/DroidStar).
+- **Rohith Namboothiri, VU3LVO** develops the version this app is built from: [rohithzmoi/Droidstar-DMR](https://github.com/rohithzmoi/Droidstar-DMR), with its [changelog](https://www.vu3lvo.com/droidstar/changelog).
 - **VU2TBR (T. Bala)** is credited by VU3LVO for the feedback that shaped much of what is in 0.45.07.
 
-The iOS app, TestFlight invites, and that changelog stay with VU3LVO. Questions about the official iPhone and iPad app go to [hi@vu3lvo.com](mailto:hi@vu3lvo.com).
+Please report problems with DigiSpot Talk here, not to the DroidStar authors.
 
-## What this line does
-
-- Builds Android from the current upstream sources. Upstream 0.45.07 is the base of this letter line (public **0.45.07e**).
-- Merges later upstream updates and ships them as the next Android build.
-- Carries only the Android and Windows code; the iOS and macOS project files were removed. Android work is in the `android/` package and `Q_OS_ANDROID` sections. Windows packaging lives in `windows/` with `Q_OS_WIN` / desktop gates — same product tree, not a fork.
+## Versions
 
 Android and Windows share one product letter for this line: `0.45.07a`, then `b`, through `z`. Further builds of the same upstream version use the next letter on both platforms together. The Android package code is `450700` plus the letter index (`a` is `450701`) so each letter upgrades in place. The next upstream version, `0.45.08`, can start at `450800`. Shared features added on Android or Windows are brought across to the other before the next letter ships, unless a changelog note marks them as platform-only.
 
-## This Android build
+## Building
 
-`scripts/build-android.sh` builds the arm64 package and signs it with the release keystore in `android/release/`. That is the APK you install locally and the APK published on GitHub. It is written to `dist/DroidStar-<version>-arm64.apk`, with a `sha256sum`-format checksum beside it (`.apk.sha256`); publish both. The script expects Qt 6.11.3 for Android (`android_arm64_v8a`) plus the `gcc_64` host kit, NDK 27.2, Android SDK platform 36, and JDK 17. The app targets Android 16 (API 36), runs on Android 12+ (API 31), and its native libraries are 16 KB page aligned for Android 15+ devices. `scripts/package-android-release.sh` runs the same build. `UNSIGNED=1 scripts/build-android.sh` makes an unsigned APK without a keystore (this is what CI does).
+### Android
+
+`scripts/build-android.sh` builds the arm64 package and signs it with the release keystore in `android/release/`. That is the APK you install locally and the APK published on GitHub. It is written to `dist/DigiSpot-Talk-<version>-arm64.apk`, with a `sha256sum`-format checksum beside it (`.apk.sha256`); publish both. The script expects Qt 6.11.3 for Android (`android_arm64_v8a`) plus the `gcc_64` host kit, NDK 27.2, Android SDK platform 36, and JDK 17. The app targets Android 16 (API 36), runs on Android 12+ (API 31), and its native libraries are 16 KB page aligned for Android 15+ devices. `scripts/package-android-release.sh` runs the same build. `UNSIGNED=1 scripts/build-android.sh` makes an unsigned APK without a keystore (this is what CI does).
 
 The keystore directory is not committed. To build a signed APK you need your own keystore and a matching `signing.properties` in `android/release/` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword` as `key=value` lines). The script reads that file as data, hands the passwords to `androiddeployqt` through the `QT_ANDROID_KEYSTORE_*` environment variables, and checks the result with `apksigner verify --print-certs`. The published GitHub APKs use the project release key, which is not in this repository; keep a private copy of that keystore if you will ship further upgrades of the same package.
 
@@ -40,11 +49,11 @@ Windows uses the same shared radio code and `ui2026` UI, plus Qt SerialPort for 
 powershell -ExecutionPolicy Bypass -File scripts/build-windows.ps1 [-Installer]
 ```
 
-That writes a self-contained folder under `dist/DroidStar-<version>-windows-x64/` (`windeployqt`; no Qt install needed on the user’s PC), then builds the `.zip` and its `.sha256` from that folder so both stay in line. `-Installer` also compiles `windows/installer/DroidStar.iss` with the version passed in.
+That writes a self-contained folder under `dist/DigiSpot-Talk-<version>-windows-x64/` (`windeployqt`; no Qt install needed on the user’s PC), then builds the `.zip` and its `.sha256` from that folder so both stay in line. `-Installer` also compiles `windows/installer/DigiSpotTalk.iss` with the version passed in.
 
 ### Versions, tests and CI
 
-The version lives in one place: `DROIDSTAR_UPSTREAM_VERSION` and `DROIDSTAR_LETTER` at the top of `DroidStar.pro`. The Android version name and package code, `APP_VERSION` on both platforms, the installer and the `dist/` file names are all derived from them. `scripts/version.sh` prints the result and `scripts/check-versions.sh` fails if anything disagrees (it also requires both changelogs to mention the current letter). GitHub Actions (`.github/workflows/ci.yml`) runs that check, the Qt Test suite under `tests/`, an unsigned Android build and a 16 KB page-alignment check, on every push to `Main` and on release tags.
+The version lives in one place: `DIGISPOTTALK_UPSTREAM_VERSION` and `DIGISPOTTALK_LETTER` at the top of `DigiSpotTalk.pro`. The Android version name and package code, `APP_VERSION` on both platforms, the installer and the `dist/` file names are all derived from them. `scripts/version.sh` prints the result and `scripts/check-versions.sh` fails if anything disagrees (it also requires both changelogs to mention the current letter). GitHub Actions (`.github/workflows/ci.yml`) runs that check, the Qt Test suite under `tests/`, an unsigned Android build and a 16 KB page-alignment check, on every push to `Main` and on release tags.
 
 Run the tests locally with `tests/run-tests.sh` (Qt 6.11.3 `gcc_64` kit); `SANITIZE=1 tests/run-tests.sh` adds the address and undefined-behaviour sanitizers.
 
@@ -54,7 +63,7 @@ Run the tests locally with `tests/run-tests.sh` (Qt 6.11.3 `gcc_64` kit); `SANIT
 2. Commit, then build both platforms.
 3. Push `Main`, then push the tag: `git tag <version> && git push origin <version>`. The tag must match `scripts/version.sh`; it starts a CI run on the released commit.
 4. When CI passes, run `gh release create <version>` with the APK, the Windows zip and their `.sha256` files.
-5. Bump `DROIDSTAR_LETTER` and add a new "Unreleased" note. Keep that commit local until the next release, so the public `Main` always builds the released version.
+5. Bump `DIGISPOTTALK_LETTER` and add a new "Unreleased" note. Keep that commit local until the next release, so the public `Main` always builds the released version.
 
 What 0.45.07 added upstream — QSO Replay, hardware PTT, Simple mode, the BrandMeister and TGIF password check, and the rest of that release — is described in VU3LVO's [changelog](https://www.vu3lvo.com/droidstar/changelog). Each Android letter is recorded in [CHANGELOG-Android.md](CHANGELOG-Android.md); each Windows letter in [CHANGELOG-Windows.md](CHANGELOG-Windows.md).
 
@@ -62,36 +71,37 @@ What 0.45.07 added upstream — QSO Replay, hardware PTT, Simple mode, the Brand
 
 | Path | Purpose |
 |---|---|
-| `main.cpp`, `droidstar.*` | App entry and the main controller exposed to QML |
+| `main.cpp`, `digispottalk.*` | App entry and the main controller exposed to QML |
 | `mode.*` | Base class for the protocol modes; each mode runs on its own thread |
 | `dmr.*`, `ysf.*`, `m17.*`, `p25.*`, `nxdn.*`, `ref.*`, `xrf.*`, `dcs.*`, `iax.*` | Network protocol modes |
 | `mbe/`, `imbe_vocoder/`, `codec2/` | Software vocoders |
 | `audioengine.*`, `AudioEnhancer.*` | Audio I/O, RX jitter buffer, AGC, Neural TX clarity |
 | `TranscriptionEngine.*`, `QsoReplay*` | On-device speech-to-text; QSO capture and playback |
 | `serialambe.*`, `serialmodem.*`, `androidserialport.*` | USB AMBE vocoders and MMDVM modems |
-| `ui2026/` | The QML UI; new files must be added to the resources in `DroidStar.pro` |
+| `ui2026/` | The QML UI; new files must be added to the resources in `DigiSpotTalk.pro` |
 | `android/`, `windows/`, `scripts/` | Platform packaging and build scripts |
 | `third_party/`, `tests/` | Bundled libraries; Qt Test suite |
 
-- Never log passwords, tokens or full login packets. Release builds drop debug and info messages; set `DROIDSTAR_VERBOSE_LOG=1` to bring them back.
-- Store passwords through `secretstore.*`, never as new plain-text settings. Saved BrandMeister and TGIF passwords only go to the masters allow-listed in `droidstar.cpp`.
+- Never log passwords, tokens or full login packets. Release builds drop debug and info messages; set `DIGISPOTTALK_VERBOSE_LOG=1` to bring them back.
+- Store passwords through `secretstore.*`, never as new plain-text settings. Saved BrandMeister and TGIF passwords only go to the masters allow-listed in `digispottalk.cpp`.
 - Treat every network and serial byte as untrusted: check lengths before reading, and drop datagrams that are not from the connected peer (`Mode::is_from_peer`).
 - Record new or updated binaries in `third_party/VERSIONS` and `THIRD_PARTY_NOTICES.md`. They are in plain git, because GitHub refuses Git LFS uploads to a public fork.
 - If you add an on-device data directory that should stay out of cloud backup, add it to `android/res/xml/data_extraction_rules.xml` and `backup_rules.xml`.
 
 ## Taking upstream updates
 
-`upstream` is [rohithzmoi/Droidstar-DMR](https://github.com/rohithzmoi/Droidstar-DMR), branch `Main`.
+`upstream` is [rohithzmoi/Droidstar-DMR](https://github.com/rohithzmoi/Droidstar-DMR), branch `Main`. This project has renamed files and classes and removed the iOS code, so a plain merge will conflict. Look at what changed and bring over the parts that matter:
 
 ```
 git fetch upstream
-git merge upstream/Main
+git log --oneline Main..upstream/Main
+git diff <old-upstream> upstream/Main -- '*.cpp' '*.h' ui2026
 ```
 
-After a merge that brings a new upstream version, set `DROIDSTAR_UPSTREAM_VERSION` to it and `DROIDSTAR_LETTER` back to `a` in `DroidStar.pro` when it is updated on the public repo (Android and Windows together). Update [CHANGELOG-Android.md](CHANGELOG-Android.md) and [CHANGELOG-Windows.md](CHANGELOG-Windows.md), run `scripts/check-versions.sh`, then rebuild both. The APK and Windows folder names come from that shared version.
+When a new upstream version has been brought over, set `DIGISPOTTALK_UPSTREAM_VERSION` to it and `DIGISPOTTALK_LETTER` back to `a` in `DigiSpotTalk.pro`. Update both changelogs, run `scripts/check-versions.sh`, then rebuild both platforms.
 
 ## License
 
 GNU General Public License v3.0. Copyright remains with the original authors. See [LICENSE](LICENSE) and the headers in the source files. Third-party components and their licences: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
-Logs, settings, favourite talkgroups, net reminders, transcripts, message history, and QSO replays stay on the device. The networks you connect to still see your callsign and DMR ID, the same way they would from a radio. VU3LVO's privacy note for the official app is at [vu3lvo.com/droidstar/privacy](https://vu3lvo.com/droidstar/privacy).
+Logs, settings, favourite talkgroups, net reminders, transcripts, message history, and QSO replays stay on the device. The networks you connect to still see your callsign and DMR ID, the same way they would from a radio.

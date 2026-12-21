@@ -602,7 +602,7 @@ void PttButtonManager::onBleState(int state)
     if (name != QLatin1String("poweredOn")) {
         if (m_scanning) setScanning(false);
         if (m_add.active) {
-            failAdd(name == QLatin1String("unauthorized") ? tr("Allow Bluetooth for DroidStar in Settings.")
+            failAdd(name == QLatin1String("unauthorized") ? tr("Allow Bluetooth for DigiSpot Talk in Settings.")
                   : name == QLatin1String("unsupported") ? tr("Bluetooth LE is not available on this device.")
                   : tr("Bluetooth is off."));
         }

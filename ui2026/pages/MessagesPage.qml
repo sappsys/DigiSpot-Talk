@@ -19,7 +19,7 @@ Page {
     padding: 0
 
     property var app: null
-    required property var droidstarRef
+    required property var digispottalkRef
     required property var appState
     required property var smsManagerRef
     property string initialThreadKey: ""
@@ -1393,8 +1393,8 @@ Page {
                                     itemIconColor: t.accent
                                     itemIconFn: function(hostName) {
                                         if (!(page.appState && page.appState.bmOdtp)) return ""
-                                        if (page.droidstarRef && typeof page.droidstarRef.is_odtp_host === "function")
-                                            return page.droidstarRef.is_odtp_host(hostName) ? "\uf0e7" : ""
+                                        if (page.digispottalkRef && typeof page.digispottalkRef.is_odtp_host === "function")
+                                            return page.digispottalkRef.is_odtp_host(hostName) ? "\uf0e7" : ""
                                         return ""
                                     }
                                     onActivated: function(index, text) { if (page.app) page.app.setHost(text) }

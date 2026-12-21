@@ -1,8 +1,13 @@
 # Windows changelog
 
-Windows letter releases of DroidStar. Upstream notes stay with VU3LVO: [vu3lvo.com/droidstar/changelog](https://www.vu3lvo.com/droidstar/changelog). Android letters are in [CHANGELOG-Android.md](CHANGELOG-Android.md).
+Windows letter releases of DigiSpot Talk, which was called DroidStar up to 0.45.07e. Upstream DroidStar notes stay with VU3LVO: [vu3lvo.com/droidstar/changelog](https://www.vu3lvo.com/droidstar/changelog). Android letters are in [CHANGELOG-Android.md](CHANGELOG-Android.md).
 
 Android and Windows share the same product letter for this line (`0.45.07a`, then `b`, and so on). A letter is assigned only when that build is updated on the public repo. A new upstream version starts again at `a`. Shared features added on either platform are brought across to the other before the next letter ships, unless a note here marks them as platform-only (for example Android APK updates, or Windows USB serial dongles).
+
+## Unreleased
+
+- The app is now called **DigiSpot Talk** (`DigiSpotTalk.exe`). It keeps its own settings and does not replace DroidStar. To keep your settings, export them in DroidStar (About → Settings) and restore the file here, then remove DroidStar. See the [README](README.md#moving-from-droidstar).
+- Removed the remaining iPhone, iPad and Mac code, and all donation buttons. The original authors are still credited in About.
 
 ## 0.45.07e
 

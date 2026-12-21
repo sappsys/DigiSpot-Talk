@@ -274,7 +274,7 @@ void IAX::send_call()
 void IAX::refuse_plaintext_auth()
 {
 	emit update_log("IAX: server only offered plaintext password authentication. "
-	                "DroidStar will not send your password unencrypted; connection aborted.");
+	                "DigiSpot Talk will not send your password unencrypted; connection aborted.");
 	if (m_regtimer) {
 		m_regtimer->stop();
 	}
@@ -307,7 +307,7 @@ void IAX::send_call_auth()
 	} else {
 		// The server offered only plaintext password auth. Sending the password in clear over
 		// UDP exposes it to anyone on the path (and a spoofed AUTHREQ could force this), so
-		// DroidStar refuses rather than downgrade.
+		// DigiSpot Talk refuses rather than downgrade.
 		refuse_plaintext_auth();
 		return;
 	}

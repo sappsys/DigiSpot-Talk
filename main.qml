@@ -18,7 +18,7 @@
 
 import QtQuick
 
-// 2026 UI lives in qrc:/DroidStar/ui2026
+// 2026 UI lives in qrc:/DigiSpotTalk/ui2026
 import "ui2026"
 
 App2026 { }

@@ -431,7 +431,7 @@ bool Mode::load_vocoder_plugin()
 #ifdef VOCODER_PLUGIN
     QString config_path = QStandardPaths::writableLocation(QStandardPaths::ConfigLocation);
 #if !defined(Q_OS_ANDROID) && !defined(Q_OS_WIN)
-    config_path += "/dudetronics";
+    config_path += "/M8NLR";
 #endif
 #ifdef Q_OS_ANDROID
     QString voc = config_path + "/vocoder_plugin." + QSysInfo::productType() + "." + QSysInfo::currentCpuArchitecture();

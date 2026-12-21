@@ -681,7 +681,7 @@ TranscriptionEngine::~TranscriptionEngine()
 
 void TranscriptionEngine::loadSettings()
 {
-    QSettings settings(QSettings::IniFormat, QSettings::UserScope, QStringLiteral("dudetronics"), QStringLiteral("droidstar"));
+    QSettings settings(QSettings::IniFormat, QSettings::UserScope, QStringLiteral("M8NLR"), QStringLiteral("DigiSpotTalk"));
     settings.sync();
 
     const QString savedEngine = settings.value(QStringLiteral("TRANSCRIPTION_ENGINE"), QStringLiteral("whisper")).toString().trimmed().toLower();
@@ -723,7 +723,7 @@ void TranscriptionEngine::saveSettings() const
     const bool enabled = m_enabled.load(std::memory_order_relaxed);
     const bool logTurns = m_logTranscripts.load(std::memory_order_relaxed);
 
-    QSettings settings(QSettings::IniFormat, QSettings::UserScope, QStringLiteral("dudetronics"), QStringLiteral("droidstar"));
+    QSettings settings(QSettings::IniFormat, QSettings::UserScope, QStringLiteral("M8NLR"), QStringLiteral("DigiSpotTalk"));
     settings.setValue(QStringLiteral("TRANSCRIPTION_ENABLED"), enabled ? QStringLiteral("true") : QStringLiteral("false"));
     settings.setValue(QStringLiteral("TRANSCRIPTION_LOG_ENABLED"), logTurns ? QStringLiteral("true") : QStringLiteral("false"));
     settings.setValue(QStringLiteral("TRANSCRIPTION_ENGINE"), engine);
@@ -886,7 +886,7 @@ void TranscriptionEngine::cancelAutoClear()
 
 QString TranscriptionEngine::modelsDirectoryPath() const
 {
-    const QString envDir = qEnvironmentVariable("DROIDSTAR_MODELS_DIR").trimmed();
+    const QString envDir = qEnvironmentVariable("DIGISPOTTALK_MODELS_DIR").trimmed();
     const QString dirPath = !envDir.isEmpty()
                             ? envDir
                             : (QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/models"));
@@ -1383,7 +1383,7 @@ void TranscriptionEngine::startNextDownloadStep(ModelDownloadJob *job)
 
     QNetworkRequest req{QUrl(step.url)};
     req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
-    req.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("DroidStar/2026"));
+    req.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("DigiSpotTalk/2026"));
     if (resumeOffset > 0) {
         req.setRawHeader("Range", QByteArray("bytes=") + QByteArray::number(resumeOffset) + "-");
     }

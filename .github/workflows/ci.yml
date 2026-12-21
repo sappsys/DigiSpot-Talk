@@ -27,12 +27,12 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: bash scripts/check-versions.sh
-      - name: Release tag matches DroidStar.pro
+      - name: Release tag matches DigiSpotTalk.pro
         if: startsWith(github.ref, 'refs/tags/')
         run: |
           ver=$(bash scripts/version.sh)
           if [ "$GITHUB_REF_NAME" != "$ver" ]; then
-            echo "::error::Tag $GITHUB_REF_NAME does not match DroidStar.pro version $ver"
+            echo "::error::Tag $GITHUB_REF_NAME does not match DigiSpotTalk.pro version $ver"
             exit 1
           fi
 
@@ -112,7 +112,7 @@ jobs:
           exit $bad
       - uses: actions/upload-artifact@v6
         with:
-          name: DroidStar-android-unsigned
+          name: DigiSpot-Talk-android-unsigned
           path: |
             dist/*-arm64-unsigned.apk
             dist/*-arm64-unsigned.apk.sha256

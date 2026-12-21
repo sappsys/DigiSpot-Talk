@@ -31,7 +31,7 @@ Page {
     property var app: null
     required property var netReminderManagerRef
     required property var appState
-    required property var droidstarRef
+    required property var digispottalkRef
 
     readonly property bool roomy: width >= 560
 
@@ -808,7 +808,7 @@ Page {
                 Label {
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
-                    text: qsTr("Allow notifications so DroidStar can alert you before nets start.")
+                    text: qsTr("Allow notifications so DigiSpot Talk can alert you before nets start.")
                     font.pixelSize: t.fsSmall
                     color: t.text
                     wrapMode: Text.WordWrap

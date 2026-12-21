@@ -15,7 +15,7 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-#include "droidstar.h"
+#include "digispottalk.h"
 
 #include <QCryptographicHash>
 #include <QDir>
@@ -102,7 +102,7 @@ QString androidFilesDir()
 
 } // namespace
 
-void DroidStar::publish_app_update(const QString &phase, const QString &available, bool newer, int percent, const QString &detail)
+void DigiSpotTalk::publish_app_update(const QString &phase, const QString &available, bool newer, int percent, const QString &detail)
 {
     m_appUpdatePhase = phase;
     m_appUpdateAvailable = available;
@@ -113,20 +113,20 @@ void DroidStar::publish_app_update(const QString &phase, const QString &availabl
     emit app_update_state(phase, available, newer, percent, detail);
 }
 
-bool DroidStar::launch_app_update_installer(const QString &path)
+bool DigiSpotTalk::launch_app_update_installer(const QString &path)
 {
 #ifdef Q_OS_ANDROID
     const QJniObject context(QNativeInterface::QAndroidApplication::context());
     if (!context.isValid())
         return false;
     const jboolean allowed = QJniObject::callStaticMethod<jboolean>(
-        "org/dudetronics/droidstar/PlatformBridge",
+        "io/github/sappsys/digispottalk/PlatformBridge",
         "canInstallPackages",
         "(Landroid/content/Context;)Z",
         context.object<jobject>());
     if (!allowed) {
         QJniObject::callStaticMethod<void>(
-            "org/dudetronics/droidstar/PlatformBridge",
+            "io/github/sappsys/digispottalk/PlatformBridge",
             "openUnknownSourcesSettings",
             "(Landroid/content/Context;)V",
             context.object<jobject>());
@@ -135,7 +135,7 @@ bool DroidStar::launch_app_update_installer(const QString &path)
         return false;
     }
     const jboolean started = QJniObject::callStaticMethod<jboolean>(
-        "org/dudetronics/droidstar/PlatformBridge",
+        "io/github/sappsys/digispottalk/PlatformBridge",
         "installApk",
         "(Landroid/content/Context;Ljava/lang/String;)Z",
         context.object<jobject>(),
@@ -153,7 +153,7 @@ bool DroidStar::launch_app_update_installer(const QString &path)
 #endif
 }
 
-void DroidStar::settle_app_update_reply(QNetworkReply *reply)
+void DigiSpotTalk::settle_app_update_reply(QNetworkReply *reply)
 {
     if (!reply || m_appUpdateReply != reply)
         return;
@@ -227,7 +227,7 @@ void DroidStar::settle_app_update_reply(QNetworkReply *reply)
                 continue;
             if (!name.contains(QLatin1String("arm64"), Qt::CaseInsensitive))
                 continue;
-            if (!download.startsWith(QLatin1String("https://github.com/sappsys/DroidStar-Android/")))
+            if (!download.startsWith(QLatin1String("https://github.com/sappsys/DigiSpot-Talk/")))
                 continue;
             assetUrl = download;
             assetName = name;
@@ -244,7 +244,7 @@ void DroidStar::settle_app_update_reply(QNetworkReply *reply)
                 const QJsonObject asset = value.toObject();
                 const QString download = asset.value(QStringLiteral("browser_download_url")).toString();
                 if (asset.value(QStringLiteral("name")).toString().compare(assetName + QStringLiteral(".sha256"), Qt::CaseInsensitive) == 0
-                    && download.startsWith(QLatin1String("https://github.com/sappsys/DroidStar-Android/"))) {
+                    && download.startsWith(QLatin1String("https://github.com/sappsys/DigiSpot-Talk/"))) {
                     shaUrl = download;
                     break;
                 }
@@ -283,7 +283,7 @@ void DroidStar::settle_app_update_reply(QNetworkReply *reply)
                           QString());
 }
 
-void DroidStar::check_app_update()
+void DigiSpotTalk::check_app_update()
 {
 #ifndef Q_OS_ANDROID
     publish_app_update(QStringLiteral("ready"), QString(), false, -1, QString());
@@ -299,8 +299,8 @@ void DroidStar::check_app_update()
 
     // The list returns an empty array when nothing has been published. /releases/latest
     // answers 404 in that case, and Qt's HTTP/2 client can leave that reply unfinished.
-    QNetworkRequest request(QUrl(QStringLiteral("https://api.github.com/repos/sappsys/DroidStar-Android/releases?per_page=10")));
-    request.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("DroidStar/2026"));
+    QNetworkRequest request(QUrl(QStringLiteral("https://api.github.com/repos/sappsys/DigiSpot-Talk/releases?per_page=10")));
+    request.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("DigiSpotTalk/2026"));
     request.setRawHeader("Accept", "application/vnd.github+json");
     request.setTransferTimeout(8000);
     request.setAttribute(QNetworkRequest::Http2AllowedAttribute, false);
@@ -324,7 +324,7 @@ void DroidStar::check_app_update()
 #endif
 }
 
-bool DroidStar::app_update_file_matches(const QString &path) const
+bool DigiSpotTalk::app_update_file_matches(const QString &path) const
 {
     if (m_appUpdateSha256.isEmpty())
         return false;
@@ -337,7 +337,7 @@ bool DroidStar::app_update_file_matches(const QString &path) const
     return QString::fromLatin1(hash.result().toHex()) == m_appUpdateSha256;
 }
 
-void DroidStar::install_app_update()
+void DigiSpotTalk::install_app_update()
 {
 #ifndef Q_OS_ANDROID
     return;
@@ -350,7 +350,7 @@ void DroidStar::install_app_update()
         if (!m_appUpdateNam)
             m_appUpdateNam = new QNetworkAccessManager(this);
         QNetworkRequest request{QUrl(m_appUpdateShaUrl)};
-        request.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("DroidStar/2026"));
+        request.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("DigiSpotTalk/2026"));
         request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
         request.setTransferTimeout(15000);
         publish_app_update(QStringLiteral("downloading"), m_appUpdateVersion, true, 0, QString());
@@ -392,7 +392,7 @@ void DroidStar::install_app_update()
     QDir().mkpath(dir);
     QString safe = m_appUpdateVersion;
     safe.remove(QRegularExpression(QStringLiteral("[^0-9A-Za-z.]")));
-    m_appUpdatePath = dir + QStringLiteral("/DroidStar-") + safe + QStringLiteral("-arm64.apk");
+    m_appUpdatePath = dir + QStringLiteral("/DigiSpot-Talk-") + safe + QStringLiteral("-arm64.apk");
 
     // A copy from an earlier attempt is only reused when its SHA-256 matches the release.
     const QFileInfo existing(m_appUpdatePath);
@@ -405,7 +405,7 @@ void DroidStar::install_app_update()
 #endif
 }
 
-void DroidStar::start_app_update_download()
+void DigiSpotTalk::start_app_update_download()
 {
 #ifdef Q_OS_ANDROID
     m_appUpdateFile = new QFile(m_appUpdatePath);
@@ -420,7 +420,7 @@ void DroidStar::start_app_update_download()
     if (!m_appUpdateNam)
         m_appUpdateNam = new QNetworkAccessManager(this);
     QNetworkRequest request{QUrl(m_appUpdateUrl)};
-    request.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("DroidStar/2026"));
+    request.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("DigiSpotTalk/2026"));
     request.setRawHeader("Accept", "application/octet-stream");
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
     // Aborts when no data arrives for 30 s, so a stalled transfer cannot leave the phase

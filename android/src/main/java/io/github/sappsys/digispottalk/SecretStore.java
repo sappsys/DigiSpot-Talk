@@ -1,4 +1,4 @@
-package org.dudetronics.droidstar;
+package io.github.sappsys.digispottalk;
 
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
@@ -21,9 +21,9 @@ import javax.crypto.spec.GCMParameterSpec;
  * fall back instead of crashing.
  */
 public final class SecretStore {
-    private static final String TAG = "DroidStarSecretStore";
+    private static final String TAG = "DigiSpotTalkSecretStore";
     private static final String KEYSTORE = "AndroidKeyStore";
-    private static final String ALIAS = "droidstar_settings_v1";
+    private static final String ALIAS = "digispottalk_settings_v1";
     private static final String TRANSFORMATION = "AES/GCM/NoPadding";
     private static final int IV_BYTES = 12;
     private static final int TAG_BITS = 128;

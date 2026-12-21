@@ -113,7 +113,7 @@ public:
     // Zero-latency audio thread hook (called from AudioEngine::write)
     void pushRxSamples(const int16_t *pcm8k, size_t count);
 
-    // Turn boundary hooks (called from AudioEngine::stop_playback and DroidStar::update_data)
+    // Turn boundary hooks (called from AudioEngine::stop_playback and DigiSpotTalk::update_data)
     void markEndOfTransmission();
     void onStreamStateChanged(uint32_t streamId, uint32_t srcId, const QString &callsign, int streamState);
     Q_INVOKABLE void onDisconnected();

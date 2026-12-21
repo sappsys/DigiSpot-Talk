@@ -18,7 +18,7 @@ Page {
     padding: 0
 
     property var app: null
-    property var droidstarRef: null
+    property var digispottalkRef: null
     property var appState: null
     property Component headerActions: null
 
@@ -54,7 +54,7 @@ Page {
         }
     }
 
-    // DroidStar logo palette
+    // DigiSpot Talk logo palette
     readonly property color brandBlue: "#0B4DF5"
     readonly property color brandSky: "#3D9BFF"
     readonly property color brandMint: "#1ED8B5"
@@ -144,7 +144,7 @@ Page {
         id: tgSheet
         app: page.app
         appState: page.appState
-        droidstarRef: page.droidstarRef
+        digispottalkRef: page.digispottalkRef
         mode: page.mode
         onTalkgroupChosen: function(tg, asPrivate) { page.pickTalkgroup(tg, asPrivate) }
     }
@@ -698,7 +698,7 @@ Page {
                                 tone: "primary"
                                 enabled: dtmfField.text.length > 0
                                 onClicked: {
-                                    if (page.droidstarRef) page.droidstarRef.dtmf_send_clicked(dtmfField.text)
+                                    if (page.digispottalkRef) page.digispottalkRef.dtmf_send_clicked(dtmfField.text)
                                     dtmfField.clear()
                                 }
                             }

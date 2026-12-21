@@ -28,7 +28,7 @@ Page {
     padding: 0
 
     property var app: null
-    required property var droidstarRef
+    required property var digispottalkRef
     property string hostsText: ""
 
     property string _savedText: ""
@@ -39,8 +39,8 @@ Page {
     background: Rectangle { color: t.bg }
 
     function save(silent) {
-        if (!page.droidstarRef) return
-        page.droidstarRef.update_custom_hosts(editor.text)
+        if (!page.digispottalkRef) return
+        page.digispottalkRef.update_custom_hosts(editor.text)
         page._savedText = editor.text
         if (!silent && page.app) page.app.notify(qsTr("Custom hosts saved."), "", null, "success")
     }

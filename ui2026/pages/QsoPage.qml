@@ -32,7 +32,7 @@ Page {
     required property var logHandlerRef
     required property var vuidUpdaterRef
     required property var appState
-    required property var droidstarRef
+    required property var digispottalkRef
 
     property string logFileName: "logs.json"
     property string savedFilePath: ""
@@ -364,7 +364,7 @@ Page {
 
     function openExport(subsetEntries, customPrefix, includeTranscripts) {
         page.customExportEntries = subsetEntries || null
-        var prefix = customPrefix || "droidstar_qso"
+        var prefix = customPrefix || "digispot_talk_qso"
         fileNameInput.text = prefix + "_" + Qt.formatDateTime(new Date(), "yyyyMMdd_HHmm")
         includeTranscriptsCheck.checked = !!includeTranscripts
         exportDialog.open()
@@ -549,7 +549,7 @@ Page {
                         var subset = page._entriesForHandleViewer()
                         var tag = (page.viewerCallsign || ("id_" + page.viewerDmrId)).toLowerCase()
                         transcriptViewerSheet.close()
-                        page.openExport(subset, "droidstar_" + tag, true)
+                        page.openExport(subset, "digispot_talk_" + tag, true)
                     }
                 }
 

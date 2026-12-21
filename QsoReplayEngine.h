@@ -22,7 +22,7 @@
 // on, the user's own TX) next to the QSO log. See QsoReplayCapture.h for the audio-thread side.
 //
 // Threads:
-//   main    - this QObject: settings, properties, identity markers from DroidStar::update_data,
+//   main    - this QObject: settings, properties, identity markers from DigiSpotTalk::update_data,
 //             reconcile against logs.json, bookkeeping of known clip ids (no disk I/O).
 //   mode    - only the inline functions in QsoReplayCapture.h.
 //   worker  - drains the capture ring, encodes, and does every file operation.
@@ -108,7 +108,7 @@ public:
     // C++ only (never exposed to QML): absolute path of a finished clip, or empty.
     QString pathForId(const QString &id) const;
 
-    // Main-thread hooks (DroidStar).
+    // Main-thread hooks (DigiSpotTalk).
     void onStreamStateChanged(const QString &mode, quint32 streamId, quint32 srcId,
                               const QString &callsign, const QString &tg, StreamEvent event);
     void onTxStarted(const QString &mode, const QString &myCallsign, const QString &tg);

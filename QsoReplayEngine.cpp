@@ -132,7 +132,7 @@ void QsoReplayEngine::attachLogHandler(LogHandler *handler)
 
 void QsoReplayEngine::loadSettings()
 {
-    QSettings settings(QSettings::IniFormat, QSettings::UserScope, QStringLiteral("dudetronics"), QStringLiteral("droidstar"));
+    QSettings settings(QSettings::IniFormat, QSettings::UserScope, QStringLiteral("M8NLR"), QStringLiteral("DigiSpotTalk"));
     settings.sync();
     auto boolOf = [&settings](const char *key, bool def) {
         const QString v = settings.value(QLatin1String(key), def ? QStringLiteral("true") : QStringLiteral("false"))
@@ -156,7 +156,7 @@ void QsoReplayEngine::saveSettings() const
     if (!m_persist) {
         return;
     }
-    QSettings settings(QSettings::IniFormat, QSettings::UserScope, QStringLiteral("dudetronics"), QStringLiteral("droidstar"));
+    QSettings settings(QSettings::IniFormat, QSettings::UserScope, QStringLiteral("M8NLR"), QStringLiteral("DigiSpotTalk"));
     settings.setValue(QStringLiteral("REPLAY_RECORD_TX"), m_recordTx ? QStringLiteral("true") : QStringLiteral("false"));
     settings.setValue(QStringLiteral("REPLAY_STORAGE_MB"), m_storageBudgetMb.load());
     settings.setValue(QStringLiteral("REPLAY_MAX_OVER_SEC"), m_maxOverSeconds.load());
@@ -183,7 +183,7 @@ void QsoReplayEngine::setEnabled(bool on)
     // Only the QSO Replay toggles call this, so it is always an explicit user choice: persist it
     // together with the marker so later launches and updates keep it.
     if (m_persist) {
-        QSettings settings(QSettings::IniFormat, QSettings::UserScope, QStringLiteral("dudetronics"), QStringLiteral("droidstar"));
+        QSettings settings(QSettings::IniFormat, QSettings::UserScope, QStringLiteral("M8NLR"), QStringLiteral("DigiSpotTalk"));
         settings.setValue(QStringLiteral("REPLAY_ENABLED"), on ? QStringLiteral("true") : QStringLiteral("false"));
         settings.setValue(QStringLiteral("REPLAY_ENABLED_CHOICE"), QStringLiteral("true"));
         settings.sync();

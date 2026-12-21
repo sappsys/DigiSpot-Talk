@@ -28,7 +28,7 @@ Page {
     padding: 0
 
     property var app: null
-    required property var droidstarRef
+    required property var digispottalkRef
     required property var appState
     required property var logHandlerRef
     property var vuidUpdaterRef: null
@@ -282,8 +282,8 @@ Page {
                                     itemIconColor: t.accent
                                     itemIconFn: function(hostName) {
                                         if (page.mode !== "DMR" || !(appState && appState.bmOdtp)) return ""
-                                        if (page.droidstarRef && typeof page.droidstarRef.is_odtp_host === "function") {
-                                            return page.droidstarRef.is_odtp_host(hostName) ? "\uf0e7" : ""
+                                        if (page.digispottalkRef && typeof page.digispottalkRef.is_odtp_host === "function") {
+                                            return page.digispottalkRef.is_odtp_host(hostName) ? "\uf0e7" : ""
                                         }
                                         return String(hostName || "").toUpperCase().indexOf("BM") === 0 ? "\uf0e7" : ""
                                     }
@@ -562,7 +562,7 @@ Page {
                                 tone: "primary"
                                 enabled: dtmfField.text.length > 0 && !!(appState && appState.connected)
                                 onClicked: {
-                                    page.droidstarRef.dtmf_send_clicked(dtmfField.text)
+                                    page.digispottalkRef.dtmf_send_clicked(dtmfField.text)
                                     dtmfField.clear()
                                 }
                             }
@@ -2918,7 +2918,7 @@ Page {
         id: recentTgSheet
         app: page.app
         appState: page.appState
-        droidstarRef: page.droidstarRef
+        digispottalkRef: page.digispottalkRef
         mode: page.mode
         onTalkgroupChosen: function(tg, asPrivate) { page.loadTalkgroup(tg, asPrivate) }
     }

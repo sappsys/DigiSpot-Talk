@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Applies to the Java/Kotlin network stack (HttpURLConnection, WebView, OkHttp).
-     DroidStar's own traffic goes through Qt (QNetworkAccessManager / raw UDP sockets),
+     DigiSpot Talk's own traffic goes through Qt (QNetworkAccessManager / raw UDP sockets),
      which does not consult this policy, so the radio protocols and the DMR
      http://host:5040 status probe are unaffected. Nothing on the Java side needs
      plain HTTP, so cleartext is off everywhere. -->

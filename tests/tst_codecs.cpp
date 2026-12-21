@@ -17,6 +17,7 @@
 #include "SHA256.h"
 #include "M17Convolution.h"
 #include "YSFFICH.h"
+#include "settingsimport.h"
 
 namespace {
 
@@ -103,6 +104,7 @@ class TestCodecs : public QObject
     Q_OBJECT
 
 private slots:
+    void settings_importsDroidStarExport();
     // SHA-256
     void sha256_knownAnswers_data();
     void sha256_knownAnswers();
@@ -824,6 +826,40 @@ void TestCodecs::m17_dataCorrectsSingleBit()
             QVERIFY2(std::memcmp(out, data, 18) == 0, qPrintable(QString("bit %1").arg(bit)));
         }
     }
+}
+
+// DroidStar users move to DigiSpot Talk with an exported settings file, passwords included.
+void TestCodecs::settings_importsDroidStarExport()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString file = dir.filePath(QStringLiteral("DroidStar-config.conf"));
+    const QString pass = QStringLiteral("p,a ss;\"w=1%\u00e9");
+    {
+        QSettings old(file, QSettings::IniFormat);   // what DroidStar's export wrote
+        old.setValue("CALLSIGN", "M0ABC");
+        old.setValue("DMRID", "2340001");
+        old.setValue("MODE", "DMR");
+        old.setValue("AUDIO_VOICE_ISOLATION", false);
+        old.setValue("TRANSCRIPTION_ENGINE", "apple");
+        old.setValue("FAVOURITE_TGIDS", QStringList{ "2350", "91" });
+        old.setValue("LOCALHOSTS", "DMR,Mine,host.example,62031,pw\nYSF,Two,host2.example,42000");
+        old.setValue("BMPASSWORD", pass);
+        old.setValue("BMPASSWORD_B64", QString::fromLatin1(pass.toUtf8().toBase64()));
+        old.setValue("NOT_A_DROIDSTAR_KEY", "x");
+    }
+    QSettings dest(dir.filePath(QStringLiteral("DigiSpotTalk.conf")), QSettings::IniFormat);
+    dest.setValue("BMPASSWORD_SEC", "sealed-on-this-device");
+    const auto result = SettingsImport::applySettingsMerge(&dest, file);
+    QVERIFY(result.ok);
+    QCOMPARE(result.skipped, 1);
+    QCOMPARE(result.customHosts, 2);
+    QCOMPARE(dest.value("CALLSIGN").toString(), QStringLiteral("M0ABC"));
+    QCOMPARE(dest.value("DMRID").toString(), QStringLiteral("2340001"));
+    QCOMPARE(dest.value("FAVOURITE_TGIDS").toStringList(), (QStringList{ "2350", "91" }));
+    QCOMPARE(dest.value("BMPASSWORD").toString(), pass);
+    QVERIFY(!dest.contains("BMPASSWORD_SEC"));
+    QVERIFY(!dest.contains("NOT_A_DROIDSTAR_KEY"));
 }
 
 QTEST_APPLESS_MAIN(TestCodecs)

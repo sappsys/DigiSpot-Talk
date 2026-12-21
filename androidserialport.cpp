@@ -25,7 +25,7 @@ AndroidSerialPort::AndroidSerialPort(QObject *)
 {
 	if(QJniObject::isClassAvailable("com/hoho/android/usbserial/driver/UsbSerialDriver")) {
 		qDebug() << "USB serial driver available";
-		serialJavaObject = QJniObject("DroidStar/USBSerialWrapper");
+		serialJavaObject = QJniObject("io/github/sappsys/digispottalk/USBSerialWrapper");
         QJniEnvironment env;
         JNINativeMethod methods[] = { {"data_received", "([B)V", reinterpret_cast<void*>(java_data_received)}, {"device_open", "()V", reinterpret_cast<void*>(java_device_open)}, {"device_denied", "()V", reinterpret_cast<void*>(java_device_denied)}, {"devices_changed", "()V", reinterpret_cast<void*>(java_devices_changed)}};
 		jclass objectClass = env->GetObjectClass(serialJavaObject.object<jobject>());

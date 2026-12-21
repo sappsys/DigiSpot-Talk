@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# Copy the freshly built Windows EXE into dist/DroidStar-<ver>-windows-x64/
+# Copy the freshly built Windows EXE into dist/DigiSpot-Talk-<ver>-windows-x64/
 # (the package of record), then rebuild the .zip from that directory and write
 # a sha256sum-compatible .sha256 file next to it.
 set -euo pipefail
 root=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
 ver=$("$root/scripts/version.sh")
 
-exe=$root/build/windows/release/DroidStar.exe
-dist=$root/dist/DroidStar-$ver-windows-x64
-zip=$root/dist/DroidStar-$ver-windows-x64.zip
+exe=$root/build/windows/release/DigiSpotTalk.exe
+dist=$root/dist/DigiSpot-Talk-$ver-windows-x64
+zip=$root/dist/DigiSpot-Talk-$ver-windows-x64.zip
 
 if [ ! -f "$exe" ]; then
     echo "Missing $exe — build Windows first." >&2
@@ -35,19 +35,19 @@ else
     echo "Warning: could not confirm the Qt kit of $dist; make sure its DLLs match the EXE." >&2
 fi
 
-cp -f "$exe" "$dist/DroidStar.exe"
+cp -f "$exe" "$dist/DigiSpotTalk.exe"
 cp -f "$root/LICENSE" "$dist/LICENSE.txt"
 cp -f "$root/THIRD_PARTY_NOTICES.md" "$dist/THIRD_PARTY_NOTICES.md"
 rm -f "$zip" "$zip.sha256"
-( cd "$root/dist" && zip -qr "DroidStar-$ver-windows-x64.zip" "DroidStar-$ver-windows-x64" )
-( cd "$root/dist" && sha256sum "DroidStar-$ver-windows-x64.zip" > "DroidStar-$ver-windows-x64.zip.sha256" )
+( cd "$root/dist" && zip -qr "DigiSpot-Talk-$ver-windows-x64.zip" "DigiSpot-Talk-$ver-windows-x64" )
+( cd "$root/dist" && sha256sum "DigiSpot-Talk-$ver-windows-x64.zip" > "DigiSpot-Talk-$ver-windows-x64.zip.sha256" )
 
-setup=$root/dist/DroidStar-$ver-windows-x64-setup.exe
+setup=$root/dist/DigiSpot-Talk-$ver-windows-x64-setup.exe
 if [ -f "$setup" ]; then
     ( cd "$root/dist" && sha256sum "$(basename "$setup")" > "$(basename "$setup").sha256" )
 fi
 
-echo "Staged: $dist/DroidStar.exe"
+echo "Staged: $dist/DigiSpotTalk.exe"
 echo "Zip:    $zip"
-sha256sum "$dist/DroidStar.exe"
+sha256sum "$dist/DigiSpotTalk.exe"
 cat "$zip.sha256"

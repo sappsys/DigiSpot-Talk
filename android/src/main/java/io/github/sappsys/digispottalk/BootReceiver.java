@@ -1,4 +1,4 @@
-package org.dudetronics.droidstar;
+package io.github.sappsys.digispottalk;
 
 import android.content.BroadcastReceiver;
 import android.content.Context;

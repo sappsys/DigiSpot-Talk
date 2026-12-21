@@ -424,7 +424,7 @@ Item {
                         wrapMode: Text.WordWrap
                         font.pixelSize: t.fsCaption
                         color: t.warning
-                        text: qsTr("Bluetooth or wired keyboard-type buttons. Works only while DroidStar is on screen. Volume buttons cannot be used. Wired earphone buttons use the Headset button switch instead.")
+                        text: qsTr("Bluetooth or wired keyboard-type buttons. Works only while DigiSpot Talk is on screen. Volume buttons cannot be used. Wired earphone buttons use the Headset button switch instead.")
                     }
                     Item { Layout.fillHeight: true }
                     AppButton {
@@ -516,7 +516,7 @@ Item {
                         text: root.step === "failed"
                               ? ((root.learnResult && root.learnResult.reason) ? root.learnResult.reason : qsTr("Something went wrong."))
                               : root.btState === "unauthorized"
-                                ? qsTr("Allow Bluetooth for DroidStar in Settings, then try again.")
+                                ? qsTr("Allow Bluetooth for DigiSpot Talk in Settings, then try again.")
                                 : root.btState === "poweredOff"
                                   ? qsTr("Turn Bluetooth on, then try again.")
                                   : qsTr("Bluetooth LE is not available on this device.")

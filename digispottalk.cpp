@@ -16,7 +16,7 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-#include "droidstar.h"
+#include "digispottalk.h"
 #include "dmr.h"
 #include "httpmanager.h"
 #include "TranscriptionEngine.h"
@@ -50,16 +50,16 @@ extern void android_start_radio_service();
 #include <fcntl.h>
 #include <iostream>
 
-static std::atomic<DroidStar *> s_droidStarInstance{nullptr};   // read from the audio thread callback
+static std::atomic<DigiSpotTalk *> s_digiSpotTalkInstance{nullptr};   // read from the audio thread callback
 
 static void txEnhancerStateChangedCallback() {
-    if (DroidStar *inst = s_droidStarInstance.load()) {
+    if (DigiSpotTalk *inst = s_digiSpotTalkInstance.load()) {
         QMetaObject::invokeMethod(inst, "update_settings", Qt::QueuedConnection);
     }
 }
 
 
-DroidStar::DroidStar(QObject *parent) :
+DigiSpotTalk::DigiSpotTalk(QObject *parent) :
     QObject(parent),
     m_audioEngine(new AudioEngine("defaultInputDevice", "defaultOutputDevice")),
     connect_status(Mode::DISCONNECTED),
@@ -90,7 +90,7 @@ DroidStar::DroidStar(QObject *parent) :
     m_reconnectTimer(new QTimer(this))
 {
     // Connect the audio device list update signal to a slot
-      connect(m_audioEngine, &AudioEngine::audioDeviceListChanged, this, &DroidStar::updateDeviceListInQML);
+      connect(m_audioEngine, &AudioEngine::audioDeviceListChanged, this, &DigiSpotTalk::updateDeviceListInQML);
 
       // Discover initial audio devices
       QStringList playbackDevices = m_audioEngine->discover_audio_devices(1);  // 1 for playback devices
@@ -101,12 +101,12 @@ DroidStar::DroidStar(QObject *parent) :
     m_settings_processed = false;
     m_modelchange = false;
     connect_status = Mode::DISCONNECTED;
-    m_settings = new QSettings(QSettings::IniFormat, QSettings::UserScope, "dudetronics", "droidstar", this);
+    m_settings = new QSettings(QSettings::IniFormat, QSettings::UserScope, "M8NLR", "DigiSpotTalk", this);
     qDebug() << "QSettings file:" << m_settings->fileName()
              << "exists:" << QFileInfo(m_settings->fileName()).exists();
     config_path = QStandardPaths::writableLocation(QStandardPaths::ConfigLocation);
    
-        connect(m_reconnectTimer, &QTimer::timeout, this, &DroidStar::attempt_reconnect);
+        connect(m_reconnectTimer, &QTimer::timeout, this, &DigiSpotTalk::attempt_reconnect);
 
   
 
@@ -115,7 +115,7 @@ DroidStar::DroidStar(QObject *parent) :
         m_reconnectTimer->setInterval(5000);
 
 #if !defined(Q_OS_ANDROID) && !defined(Q_OS_WIN)
-    config_path += "/dudetronics";
+    config_path += "/M8NLR";
 #endif
 #if defined(Q_OS_ANDROID)
     keepScreenOn();
@@ -129,7 +129,7 @@ DroidStar::DroidStar(QObject *parent) :
     m_hoselineNam = new QNetworkAccessManager(this);
     m_hoselineUiTimer = new QTimer(this);
     m_hoselineUiTimer->setInterval(800);
-    connect(m_hoselineUiTimer, &QTimer::timeout, this, &DroidStar::onHoselineUiTick);
+    connect(m_hoselineUiTimer, &QTimer::timeout, this, &DigiSpotTalk::onHoselineUiTick);
 
     m_hoselineReconnectTimer = new QTimer(this);
     m_hoselineReconnectTimer->setSingleShot(true);
@@ -179,8 +179,8 @@ DroidStar::DroidStar(QObject *parent) :
     initTalkgroupDirectory();
     loadTalkgroupCache();
     loadTgifTalkgroupCache();
-    QTimer::singleShot(1200, this, &DroidStar::fetchBrandMeisterTalkgroups);
-    QTimer::singleShot(1800, this, &DroidStar::fetchTgifTalkgroups);
+    QTimer::singleShot(1200, this, &DigiSpotTalk::fetchBrandMeisterTalkgroups);
+    QTimer::singleShot(1800, this, &DigiSpotTalk::fetchTgifTalkgroups);
 
     qDebug() << "CPU arch: " << QSysInfo::currentCpuArchitecture();
     qDebug() << "Build ABI: " << QSysInfo::buildAbi();
@@ -192,17 +192,17 @@ DroidStar::DroidStar(QObject *parent) :
     qDebug() << "Kernel version: " << QSysInfo::kernelVersion();
     qDebug() << "Software version: " << get_software_build();
     
-    s_droidStarInstance = this;
+    s_digiSpotTalkInstance = this;
     AudioEngine::setStateChangeCallback(txEnhancerStateChangedCallback);
     // Headset / Bluetooth PTT buttons are routed through PttButtonManager -> QML, so every
     // hardware source respects the toggle/hold setting and the connected state.
 }
 
-DroidStar::~DroidStar()
+DigiSpotTalk::~DigiSpotTalk()
 {
     stopHoselineSession();
     AudioEngine::setStateChangeCallback(nullptr);
-    s_droidStarInstance = nullptr;
+    s_digiSpotTalkInstance = nullptr;
     // Tear the Mode down on its own thread (stops timers/audio/UDP) before the thread goes away.
     stop_mode_thread();
     // Host-file download threads are parented to this object; a QThread deleted while still
@@ -220,7 +220,7 @@ DroidStar::~DroidStar()
     delete m_audioEngine;
 }
 #ifdef Q_OS_ANDROID
-void DroidStar::keepScreenOn()
+void DigiSpotTalk::keepScreenOn()
 {
     QNativeInterface::QAndroidApplication::runOnAndroidMainThread([](){
     QJniObject activity = QNativeInterface::QAndroidApplication::context();
@@ -235,13 +235,13 @@ void DroidStar::keepScreenOn()
 
     QMicrophonePermission microphonePermission;
     if (qApp->checkPermission(microphonePermission) != Qt::PermissionStatus::Granted) {
-        qApp->requestPermission(microphonePermission, this, &DroidStar::keepScreenOn);
+        qApp->requestPermission(microphonePermission, this, &DigiSpotTalk::keepScreenOn);
     } else {
         android_start_radio_service();
     }
 }
 
-void DroidStar::reset_connect_status()
+void DigiSpotTalk::reset_connect_status()
 {
     if(connect_status == Mode::CONNECTED_RW){
         connect_status = Mode::CONNECTING;
@@ -250,7 +250,7 @@ void DroidStar::reset_connect_status()
 }
 #endif
 
-void DroidStar::updateDeviceListInQML()
+void DigiSpotTalk::updateDeviceListInQML()
 {
     // Update the playback and capture devices
     m_playbackDevices = m_audioEngine->discover_audio_devices(1);  // 1 for playback devices
@@ -263,7 +263,7 @@ void DroidStar::updateDeviceListInQML()
 }
 
 
-void DroidStar::discover_devices()
+void DigiSpotTalk::discover_devices()
 {
     m_playbacks.clear();
     m_captures.clear();
@@ -286,7 +286,7 @@ void DroidStar::discover_devices()
     emit update_devices();
 }
 
-void DroidStar::download_file(QString f, bool u)
+void DigiSpotTalk::download_file(QString f, bool u)
 {
     // A maintenance batch waits for this file too, even if it is already downloading.
     if (m_listBatchActive && !u) {
@@ -316,12 +316,12 @@ void DroidStar::download_file(QString f, bool u)
     httpThread->start();
 }
 
-void DroidStar::url_downloaded(QString url)
+void DigiSpotTalk::url_downloaded(QString url)
 {
     emit update_log("Downloaded " + url);
 }
 
-bool DroidStar::update_lists(bool hosts, bool ids)
+bool DigiSpotTalk::update_lists(bool hosts, bool ids)
 {
     if (m_listBatchActive || (!hosts && !ids)) {
         return false;
@@ -344,7 +344,7 @@ bool DroidStar::update_lists(bool hosts, bool ids)
     return true;
 }
 
-void DroidStar::list_batch_file_done(const QString &file)
+void DigiSpotTalk::list_batch_file_done(const QString &file)
 {
     if (!m_listBatchActive || !m_listBatchPending.remove(file)) {
         return;
@@ -362,7 +362,7 @@ void DroidStar::list_batch_file_done(const QString &file)
     }
 }
 
-void DroidStar::file_downloaded(QString filename)
+void DigiSpotTalk::file_downloaded(QString filename)
 {
     if (m_listBatchActive && m_listBatchPending.contains(filename)) {
         m_listBatchOk.insert(filename);
@@ -419,13 +419,13 @@ void DroidStar::file_downloaded(QString filename)
     }
 }
 
-void DroidStar::dtmf_send_clicked(QString dtmf)
+void DigiSpotTalk::dtmf_send_clicked(QString dtmf)
 {
     QByteArray tx(dtmf.simplified().toUtf8(), dtmf.simplified().size());
     emit send_dtmf(tx);
 }
 
-void DroidStar::tts_changed(QString tts)
+void DigiSpotTalk::tts_changed(QString tts)
 {
     if(tts == "Mic"){
         m_tts = 0;
@@ -445,13 +445,13 @@ void DroidStar::tts_changed(QString tts)
     emit input_source_changed(m_tts, m_ttstxt);
 }
 
-void DroidStar::tts_text_changed(QString ttstxt)
+void DigiSpotTalk::tts_text_changed(QString ttstxt)
 {
     m_ttstxt = ttstxt;
     emit input_source_changed(m_tts, m_ttstxt);
 }
 
-void DroidStar::stop_mode_thread()
+void DigiSpotTalk::stop_mode_thread()
 {
     if (m_autoTxPunchStartTimer) m_autoTxPunchStartTimer->stop();
     if (m_autoTxPunchStopTimer) m_autoTxPunchStopTimer->stop();
@@ -539,7 +539,7 @@ bool isTrustedTgifMaster(const QString &host)
 
 } // namespace
 
-void DroidStar::obtain_asl_wt_creds()
+void DigiSpotTalk::obtain_asl_wt_creds()
 {
     qDebug() << "obtain_asl_wt_creds() called";
     if (m_asl_password.trimmed().isEmpty()) {
@@ -631,7 +631,7 @@ void DroidStar::obtain_asl_wt_creds()
     });
 }
 
-void DroidStar::process_connect()
+void DigiSpotTalk::process_connect()
 {
     qDebug() << "process_connect() called:"
              << "connect_status=" << connect_status
@@ -882,14 +882,14 @@ void DroidStar::process_connect()
                 connect(dmrMode, &DMR::auth_rejected, this, [this]() { m_dmrAuthFailed = true; }, Qt::QueuedConnection);
                 dmrMode->set_odtp_mode(useOdtp, fallbackHbPort);
                 dmrMode->set_tgif_mode(isTGIFHost);
-                connect(this, &DroidStar::send_dmr_sms,
+                connect(this, &DigiSpotTalk::send_dmr_sms,
                         dmrMode, &DMR::send_sms, Qt::QueuedConnection);
                 connect(dmrMode, &DMR::sms_received,
-                        this, &DroidStar::dmr_sms_received, Qt::QueuedConnection);
+                        this, &DigiSpotTalk::dmr_sms_received, Qt::QueuedConnection);
                 connect(dmrMode, &DMR::sms_send_status,
-                        this, &DroidStar::dmr_sms_send_status, Qt::QueuedConnection);
+                        this, &DigiSpotTalk::dmr_sms_send_status, Qt::QueuedConnection);
                 connect(dmrMode, &DMR::sms_ack_received,
-                        this, &DroidStar::dmr_sms_ack_received, Qt::QueuedConnection);
+                        this, &DigiSpotTalk::dmr_sms_ack_received, Qt::QueuedConnection);
             }
             connect(this, SIGNAL(dmr_tgid_changed(int)), m_mode, SLOT(dmr_tgid_changed(int)));
             connect(this, SIGNAL(dmrpc_state_changed(int)), m_mode, SLOT(dmrpc_state_changed(int)));
@@ -932,7 +932,7 @@ void DroidStar::process_connect()
 }
 
 
-void DroidStar::relink_dmr_talkgroup()
+void DigiSpotTalk::relink_dmr_talkgroup()
 {
     if (!m_mode || m_protocol != "DMR") {
         return;
@@ -940,7 +940,7 @@ void DroidStar::relink_dmr_talkgroup()
     trigger_auto_tx_punch(50);
 }
 
-void DroidStar::trigger_auto_tx_punch(int delayMs)
+void DigiSpotTalk::trigger_auto_tx_punch(int delayMs)
 {
     if (connect_status != Mode::CONNECTED_RW || m_protocol != "DMR" || !m_mode || m_dmr_destid == 0U || m_pc != 0) {
         return;
@@ -960,7 +960,7 @@ void DroidStar::trigger_auto_tx_punch(int delayMs)
     }
 }
 
-void DroidStar::cancel_tune_reconnect()
+void DigiSpotTalk::cancel_tune_reconnect()
 {
     m_tuningReconnect = false;
     if (m_tuneReconnectTimer) m_tuneReconnectTimer->stop();
@@ -975,26 +975,26 @@ void DroidStar::cancel_tune_reconnect()
     }
 }
 
-bool DroidStar::is_tuning_reconnect() const
+bool DigiSpotTalk::is_tuning_reconnect() const
 {
     return m_tuningReconnect || (m_tuneReconnectTimer && m_tuneReconnectTimer->isActive());
 }
 
-bool DroidStar::is_auto_tx_punch_pending() const
+bool DigiSpotTalk::is_auto_tx_punch_pending() const
 {
     return m_autoTxPunchRunning ||
            (m_autoTxPunchStartTimer && m_autoTxPunchStartTimer->isActive()) ||
            (m_autoTxPunchStopTimer && m_autoTxPunchStopTimer->isActive());
 }
 
-bool DroidStar::is_tgif_host() const
+bool DigiSpotTalk::is_tgif_host() const
 {
     return m_saved_dmrhost.startsWith("TGIF", Qt::CaseInsensitive) ||
            m_refname.startsWith("TGIF", Qt::CaseInsensitive) ||
            m_host.contains("tgif", Qt::CaseInsensitive);
 }
 
-bool DroidStar::is_odtp_host(const QString &refname) const
+bool DigiSpotTalk::is_odtp_host(const QString &refname) const
 {
     const QString r = refname.trimmed();
     if (r.isEmpty() || r.startsWith("TGIF", Qt::CaseInsensitive)) {
@@ -1016,7 +1016,7 @@ bool DroidStar::is_odtp_host(const QString &refname) const
            hostStr.contains("repeater.net", Qt::CaseInsensitive);
 }
 
-void DroidStar::tune_to_talkgroup(const QString &tgid, bool isPrivate)
+void DigiSpotTalk::tune_to_talkgroup(const QString &tgid, bool isPrivate)
 {
     QString cleaned;
     for (const QChar &ch : tgid) {
@@ -1093,7 +1093,7 @@ void DroidStar::tune_to_talkgroup(const QString &tgid, bool isPrivate)
     }
 }
 
-void DroidStar::attempt_reconnect()
+void DigiSpotTalk::attempt_reconnect()
 {
     if(connect_status == Mode::DISCONNECTED) {
         qDebug() << "Attempting to reconnect...";
@@ -1101,7 +1101,7 @@ void DroidStar::attempt_reconnect()
     }
 }
 
-void DroidStar::process_host_change(const QString &h)
+void DigiSpotTalk::process_host_change(const QString &h)
 {
     if(m_protocol == "REF"){
         m_saved_refhost = h.simplified();
@@ -1136,7 +1136,7 @@ void DroidStar::process_host_change(const QString &h)
     save_settings();
 }
 
-void DroidStar::process_mode_change(const QString &m)
+void DigiSpotTalk::process_mode_change(const QString &m)
 {
     m_protocol = m;
     if((m == "REF") || (m == "DCS") || (m == "XRF")){
@@ -1222,7 +1222,7 @@ void DroidStar::process_mode_change(const QString &m)
     emit mode_changed();
 }
 
-void DroidStar::save_settings()
+void DigiSpotTalk::save_settings()
 {
     // Ensure a sane module gets persisted (avoid writing NUL which later becomes "@String(\\0)")
     if (m_module == 0) m_module = 'A';
@@ -1300,7 +1300,7 @@ void DroidStar::save_settings()
     m_settings->sync();
 }
 
-void DroidStar::process_settings()
+void DigiSpotTalk::process_settings()
 {
     // Ensure we read the latest values from disk (important on mobile sandboxes).
     m_settings->sync();
@@ -1436,7 +1436,7 @@ void DroidStar::process_settings()
     emit update_settings();
 }
 
-void DroidStar::store_secret(const QString &rawKey, const QString &value)
+void DigiSpotTalk::store_secret(const QString &rawKey, const QString &value)
 {
     const QString b64Key = rawKey + QStringLiteral("_B64");
     const QString secKey = rawKey + QStringLiteral("_SEC");
@@ -1472,7 +1472,7 @@ void DroidStar::store_secret(const QString &rawKey, const QString &value)
     m_storedSecrets.insert(rawKey, value);
 }
 
-QString DroidStar::load_secret(const QString &rawKey, bool *fromPlain)
+QString DigiSpotTalk::load_secret(const QString &rawKey, bool *fromPlain)
 {
     if (fromPlain)
         *fromPlain = false;
@@ -1522,7 +1522,7 @@ QString DroidStar::load_secret(const QString &rawKey, bool *fromPlain)
     return QString();
 }
 
-void DroidStar::update_custom_hosts(QString h)
+void DigiSpotTalk::update_custom_hosts(QString h)
 {
     m_settings->setValue("LOCALHOSTS", h);
     m_settings->sync();
@@ -1549,7 +1549,7 @@ void DroidStar::update_custom_hosts(QString h)
     emit mode_changed();
 }
 
-void DroidStar::process_dstar_hosts(QString m)
+void DigiSpotTalk::process_dstar_hosts(QString m)
 {
     m_hostmap.clear();
     m_hostsmodel.clear();
@@ -1605,7 +1605,7 @@ void DroidStar::process_dstar_hosts(QString m)
     }
 }
 
-void DroidStar::process_ysf_hosts()
+void DigiSpotTalk::process_ysf_hosts()
 {
     m_hostmap.clear();
     m_hostsmodel.clear();
@@ -1646,7 +1646,7 @@ void DroidStar::process_ysf_hosts()
     }
 }
 
-void DroidStar::process_fcs_rooms()
+void DigiSpotTalk::process_fcs_rooms()
 {
     m_hostmap.clear();
     m_hostsmodel.clear();
@@ -1689,7 +1689,7 @@ void DroidStar::process_fcs_rooms()
     }
 }
 
-void DroidStar::process_dmr_hosts()
+void DigiSpotTalk::process_dmr_hosts()
 {
     m_hostmap.clear();
     m_hostsmodel.clear();
@@ -1735,7 +1735,7 @@ void DroidStar::process_dmr_hosts()
     }
 }
 
-void DroidStar::process_p25_hosts()
+void DigiSpotTalk::process_p25_hosts()
 {
     m_hostmap.clear();
     m_hostsmodel.clear();
@@ -1779,7 +1779,7 @@ void DroidStar::process_p25_hosts()
     }
 }
 
-void DroidStar::process_nxdn_hosts()
+void DigiSpotTalk::process_nxdn_hosts()
 {
     m_hostmap.clear();
     m_hostsmodel.clear();
@@ -1823,7 +1823,7 @@ void DroidStar::process_nxdn_hosts()
     }
 }
 
-void DroidStar::process_m17_hosts()
+void DigiSpotTalk::process_m17_hosts()
 {
     m_hostmap.clear();
     m_hostsmodel.clear();
@@ -1877,7 +1877,7 @@ void DroidStar::process_m17_hosts()
     }
 }
 
-void DroidStar::process_iax_hosts()
+void DigiSpotTalk::process_iax_hosts()
 {
     m_hostmap.clear();
     m_hostsmodel.clear();
@@ -1970,7 +1970,7 @@ DmrIdTables parseDmrIdsFile(const QString &path)
 }
 } // namespace
 
-void DroidStar::process_dmr_ids()
+void DigiSpotTalk::process_dmr_ids()
 {
     const QString path = config_path + "/DMRIDs.dat";
     QFileInfo check_file(path);
@@ -2003,7 +2003,7 @@ void DroidStar::process_dmr_ids()
     watcher->setFuture(QtConcurrent::run(parseDmrIdsFile, path));
 }
 
-void DroidStar::update_dmr_ids()
+void DigiSpotTalk::update_dmr_ids()
 {
     // Non-destructive update: keep existing DMRIDs.dat intact on disk until the new
     // download completes and is atomically committed by HttpManager.
@@ -2011,7 +2011,7 @@ void DroidStar::update_dmr_ids()
     update_nxdn_ids();
 }
 
-void DroidStar::process_nxdn_ids()
+void DigiSpotTalk::process_nxdn_ids()
 {
     QFileInfo check_file(config_path + "/NXDN.csv");
     if(check_file.exists() && check_file.isFile()){
@@ -2037,20 +2037,20 @@ void DroidStar::process_nxdn_ids()
     }
 }
 
-void DroidStar::update_nxdn_ids()
+void DigiSpotTalk::update_nxdn_ids()
 {
     // Non-destructive update: keep existing NXDN.csv intact on disk until the new
     // download completes and is atomically committed by HttpManager.
     download_file("/NXDN.csv");
 }
 
-void DroidStar::update_host_files()
+void DigiSpotTalk::update_host_files()
 {
     m_update_host_files = true;
     check_host_files();
 }
 
-void DroidStar::check_host_files()
+void DigiSpotTalk::check_host_files()
 {
     if(!QDir(config_path).exists()){
         QDir().mkdir(config_path);
@@ -2153,7 +2153,7 @@ void DroidStar::check_host_files()
 */
 }
 
-void DroidStar::update_data(Mode::MODEINFO info)
+void DigiSpotTalk::update_data(Mode::MODEINFO info)
 {
     if (connect_status == Mode::DISCONNECTED) {
         return;
@@ -2414,17 +2414,17 @@ void DroidStar::update_data(Mode::MODEINFO info)
     emit update_data();
 }
 
-void DroidStar::updatelog(QString s)
+void DigiSpotTalk::updatelog(QString s)
 {
     emit update_log(s);
 }
 
-QString DroidStar::lookupCallsignForDmrId(uint32_t dmrId) const
+QString DigiSpotTalk::lookupCallsignForDmrId(uint32_t dmrId) const
 {
     return m_dmrids.value(dmrId).trimmed();
 }
 
-uint32_t DroidStar::lookupDmrIdForCallsign(const QString &callsign) const
+uint32_t DigiSpotTalk::lookupDmrIdForCallsign(const QString &callsign) const
 {
     QString wanted = callsign.trimmed().toUpper();
     if (wanted.isEmpty())
@@ -2449,7 +2449,7 @@ uint32_t DroidStar::lookupDmrIdForCallsign(const QString &callsign) const
     return 0U;
 }
 
-QVariantList DroidStar::searchDmrContacts(const QString &query, int limit) const
+QVariantList DigiSpotTalk::searchDmrContacts(const QString &query, int limit) const
 {
     QVariantList out;
     const QString q = query.trimmed().toUpper();
@@ -2513,14 +2513,14 @@ QVariantList DroidStar::searchDmrContacts(const QString &query, int limit) const
     return out;
 }
 
-bool DroidStar::isDmrConnected() const
+bool DigiSpotTalk::isDmrConnected() const
 {
     return m_protocol == QLatin1String("DMR") &&
            connect_status == Mode::CONNECTED_RW &&
            m_mode != nullptr;
 }
 
-void DroidStar::requestDmrSms(int msgId, uint32_t dstId, const QString &text,
+void DigiSpotTalk::requestDmrSms(int msgId, uint32_t dstId, const QString &text,
                               bool isGroup, int format)
 {
     if (!isDmrConnected()) {
@@ -2530,19 +2530,19 @@ void DroidStar::requestDmrSms(int msgId, uint32_t dstId, const QString &text,
     emit send_dmr_sms(msgId, dstId, text, isGroup, format);
 }
 
-void DroidStar::set_input_volume(qreal v)
+void DigiSpotTalk::set_input_volume(qreal v)
 {
     m_inVol = std::clamp(v, 0.0, 1.0);
     emit in_audio_vol_changed(m_inVol);
 }
 
-void DroidStar::set_output_volume(qreal v)
+void DigiSpotTalk::set_output_volume(qreal v)
 {
     m_outVol = std::clamp(v, 0.0, 2.0);
     emit out_audio_vol_changed(m_outVol);
 }
 
-void DroidStar::press_tx()
+void DigiSpotTalk::press_tx()
 {
     if (connect_status != Mode::CONNECTED_RW || !m_mode) {
         return;   // PTT before the link is up must never reach a half-built Mode
@@ -2559,12 +2559,12 @@ void DroidStar::press_tx()
     emit tx_pressed();
 }
 
-void DroidStar::release_tx()
+void DigiSpotTalk::release_tx()
 {
     emit tx_released();
 }
 
-void DroidStar::click_tx(bool tx)
+void DigiSpotTalk::click_tx(bool tx)
 {
     if (tx && (connect_status != Mode::CONNECTED_RW || !m_mode)) {
         return;
@@ -2577,7 +2577,7 @@ void DroidStar::click_tx(bool tx)
     emit tx_clicked(tx);
 }
 
-void DroidStar::addRecentTGID(const QString& tgid) {
+void DigiSpotTalk::addRecentTGID(const QString& tgid) {
     const QString cleaned = tgid.simplified();
     if (cleaned.isEmpty() || cleaned.toInt() <= 0) {
         return;
@@ -2602,7 +2602,7 @@ void DroidStar::addRecentTGID(const QString& tgid) {
     emit recentTgidsUpdated();
 }
 
-void DroidStar::removeRecentTGID(const QString& tgid) {
+void DigiSpotTalk::removeRecentTGID(const QString& tgid) {
     const QString cleaned = tgid.simplified();
     if (cleaned.isEmpty()) {
         return;
@@ -2623,7 +2623,7 @@ void DroidStar::removeRecentTGID(const QString& tgid) {
     }
 }
 
-QStringList DroidStar::loadRecentTGIDs() const {
+QStringList DigiSpotTalk::loadRecentTGIDs() const {
     QStringList result;
     if (m_settings && m_settings->contains("RECENT_TGIDS")) {
         result = m_settings->value("RECENT_TGIDS").toStringList();
@@ -2644,7 +2644,7 @@ QStringList DroidStar::loadRecentTGIDs() const {
     return cleaned;
 }
 
-void DroidStar::clearRecentTGIDs() {
+void DigiSpotTalk::clearRecentTGIDs() {
     QSettings settings;
     settings.beginGroup("RecentTGIDs");
     settings.remove("tgids");
@@ -2656,7 +2656,7 @@ void DroidStar::clearRecentTGIDs() {
     emit recentTgidsUpdated();
 }
 
-QStringList DroidStar::loadFavouriteTGIDs() const {
+QStringList DigiSpotTalk::loadFavouriteTGIDs() const {
     QStringList result;
     if (m_settings && m_settings->contains("FAVOURITE_TGIDS")) {
         result = m_settings->value("FAVOURITE_TGIDS").toStringList();
@@ -2677,7 +2677,7 @@ QStringList DroidStar::loadFavouriteTGIDs() const {
     return cleaned;
 }
 
-void DroidStar::addFavouriteTGID(const QString& tgid) {
+void DigiSpotTalk::addFavouriteTGID(const QString& tgid) {
     const QString cleaned = tgid.simplified();
     if (cleaned.isEmpty() || cleaned.toInt() <= 0) {
         return;
@@ -2697,7 +2697,7 @@ void DroidStar::addFavouriteTGID(const QString& tgid) {
     }
 }
 
-void DroidStar::removeFavouriteTGID(const QString& tgid) {
+void DigiSpotTalk::removeFavouriteTGID(const QString& tgid) {
     const QString cleaned = tgid.simplified();
     if (cleaned.isEmpty()) {
         return;
@@ -2716,7 +2716,7 @@ void DroidStar::removeFavouriteTGID(const QString& tgid) {
     }
 }
 
-void DroidStar::toggleFavouriteTGID(const QString& tgid) {
+void DigiSpotTalk::toggleFavouriteTGID(const QString& tgid) {
     const QString cleaned = tgid.simplified();
     if (cleaned.isEmpty() || cleaned.toInt() <= 0) {
         return;
@@ -2728,12 +2728,12 @@ void DroidStar::toggleFavouriteTGID(const QString& tgid) {
     }
 }
 
-bool DroidStar::isFavouriteTGID(const QString& tgid) const {
+bool DigiSpotTalk::isFavouriteTGID(const QString& tgid) const {
     const QString cleaned = tgid.simplified();
     return !cleaned.isEmpty() && loadFavouriteTGIDs().contains(cleaned);
 }
 
-void DroidStar::initTalkgroupDirectory()
+void DigiSpotTalk::initTalkgroupDirectory()
 {
     static const struct { int id; const char *name; } kBuiltInTgs[] = {
         { 1, "Local" },
@@ -2869,7 +2869,7 @@ void DroidStar::initTalkgroupDirectory()
     }
 }
 
-void DroidStar::parseTgifTalkgroupsCsv(const QByteArray &raw)
+void DigiSpotTalk::parseTgifTalkgroupsCsv(const QByteArray &raw)
 {
     const QList<QByteArray> lines = raw.split('\n');
     for (const QByteArray &lineRaw : lines) {
@@ -2889,7 +2889,7 @@ void DroidStar::parseTgifTalkgroupsCsv(const QByteArray &raw)
     }
 }
 
-void DroidStar::loadTgifTalkgroupCache()
+void DigiSpotTalk::loadTgifTalkgroupCache()
 {
     const QString cacheFile = config_path + "/tgif_talkgroups.csv";
     QFile f(cacheFile);
@@ -2901,13 +2901,13 @@ void DroidStar::loadTgifTalkgroupCache()
     parseTgifTalkgroupsCsv(raw);
 }
 
-void DroidStar::fetchTgifTalkgroups()
+void DigiSpotTalk::fetchTgifTalkgroups()
 {
     if (!m_hoselineNam) {
         return;
     }
     QNetworkRequest req(QUrl(QStringLiteral("https://api.tgif.network/dmr/talkgroups/csv")));
-    req.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("DroidStar/2026"));
+    req.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("DigiSpotTalk/2026"));
     req.setTransferTimeout(15000);
     QNetworkReply *reply = m_hoselineNam->get(req);
     connect(reply, &QNetworkReply::finished, this, [this, reply]() {
@@ -2930,7 +2930,7 @@ void DroidStar::fetchTgifTalkgroups()
     });
 }
 
-void DroidStar::loadTalkgroupCache()
+void DigiSpotTalk::loadTalkgroupCache()
 {
     const QString cacheFile = config_path + "/bm_talkgroups.json";
     QFile f(cacheFile);
@@ -2952,13 +2952,13 @@ void DroidStar::loadTalkgroupCache()
     }
 }
 
-void DroidStar::fetchBrandMeisterTalkgroups()
+void DigiSpotTalk::fetchBrandMeisterTalkgroups()
 {
     if (!m_hoselineNam) {
         return;
     }
     QNetworkRequest req(QUrl(QStringLiteral("https://api.brandmeister.network/v2/talkgroup")));
-    req.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("DroidStar/2026"));
+    req.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("DigiSpotTalk/2026"));
     req.setTransferTimeout(15000);
     QNetworkReply *reply = m_hoselineNam->get(req);
     connect(reply, &QNetworkReply::finished, this, [this, reply]() {
@@ -2993,7 +2993,7 @@ void DroidStar::fetchBrandMeisterTalkgroups()
     });
 }
 
-QString DroidStar::getTalkgroupName(const QString& tgid) const
+QString DigiSpotTalk::getTalkgroupName(const QString& tgid) const
 {
     const int id = tgid.simplified().toInt();
     if (id <= 0) {
@@ -3020,7 +3020,7 @@ QString DroidStar::getTalkgroupName(const QString& tgid) const
     return QString();
 }
 
-QVariantList DroidStar::searchTalkgroups(const QString& query, int limit) const
+QVariantList DigiSpotTalk::searchTalkgroups(const QString& query, int limit) const
 {
     const QString q = query.simplified().toLower();
     const QStringList favs = loadFavouriteTGIDs();
@@ -3121,7 +3121,7 @@ QVariantList DroidStar::searchTalkgroups(const QString& query, int limit) const
     return results;
 }
 
-void DroidStar::setHoselineActive(bool active)
+void DigiSpotTalk::setHoselineActive(bool active)
 {
     if (m_hoselineActive == active) {
         if (active && !m_hoselineConnected && !m_hoselinePollReply) {
@@ -3141,7 +3141,7 @@ void DroidStar::setHoselineActive(bool active)
     emit hoselineUpdated();
 }
 
-void DroidStar::refreshHoseline()
+void DigiSpotTalk::refreshHoseline()
 {
     m_hoselineFailCount = 0;
     stopHoselineSession();
@@ -3152,7 +3152,7 @@ void DroidStar::refreshHoseline()
     }
 }
 
-void DroidStar::stopHoselineSession()
+void DigiSpotTalk::stopHoselineSession()
 {
     if (m_hoselineReconnectTimer) {
         m_hoselineReconnectTimer->stop();
@@ -3175,7 +3175,7 @@ void DroidStar::stopHoselineSession()
     m_hoselineJoined = false;
 }
 
-int DroidStar::hoselineRetryDelayMs(int baseMs)
+int DigiSpotTalk::hoselineRetryDelayMs(int baseMs)
 {
     // Exponential backoff (base, 2x, 4x ... capped at 60 s) so an offline device or a
     // BrandMeister outage does not turn into a 2-3 s HTTPS retry storm that heats the phone.
@@ -3184,7 +3184,7 @@ int DroidStar::hoselineRetryDelayMs(int baseMs)
     return std::min(60000, baseMs << shift);
 }
 
-void DroidStar::startHoselineSession()
+void DigiSpotTalk::startHoselineSession()
 {
     if (!m_hoselineActive || !m_hoselineNam) {
         return;
@@ -3200,7 +3200,7 @@ void DroidStar::startHoselineSession()
     url.setQuery(query);
 
     QNetworkRequest req(url);
-    req.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("DroidStar/2026"));
+    req.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("DigiSpotTalk/2026"));
     req.setTransferTimeout(15000);
 
     m_hoselinePollReply = m_hoselineNam->get(req);
@@ -3233,7 +3233,7 @@ void DroidStar::startHoselineSession()
     });
 }
 
-void DroidStar::startNextHoselinePoll()
+void DigiSpotTalk::startNextHoselinePoll()
 {
     if (!m_hoselineActive || m_hoselineSid.isEmpty() || m_hoselinePollReply) {
         return;
@@ -3249,7 +3249,7 @@ void DroidStar::startNextHoselinePoll()
     url.setQuery(query);
 
     QNetworkRequest req(url);
-    req.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("DroidStar/2026"));
+    req.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("DigiSpotTalk/2026"));
     req.setTransferTimeout(32000);
 
     m_hoselinePollReply = m_hoselineNam->get(req);
@@ -3280,7 +3280,7 @@ void DroidStar::startNextHoselinePoll()
     });
 }
 
-void DroidStar::queueHoselinePost(const QString &payload)
+void DigiSpotTalk::queueHoselinePost(const QString &payload)
 {
     if (!m_hoselineActive || m_hoselineSid.isEmpty()) {
         return;
@@ -3289,7 +3289,7 @@ void DroidStar::queueHoselinePost(const QString &payload)
     flushHoselinePostQueue();
 }
 
-void DroidStar::flushHoselinePostQueue()
+void DigiSpotTalk::flushHoselinePostQueue()
 {
     if (!m_hoselineActive || m_hoselineSid.isEmpty() || m_hoselinePostReply || m_hoselinePostQueue.isEmpty()) {
         return;
@@ -3308,7 +3308,7 @@ void DroidStar::flushHoselinePostQueue()
 
     QNetworkRequest req(url);
     req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("text/plain;charset=UTF-8"));
-    req.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("DroidStar/2026"));
+    req.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("DigiSpotTalk/2026"));
     req.setTransferTimeout(12000);
 
     m_hoselinePostReply = m_hoselineNam->post(req, batch.toUtf8());
@@ -3331,7 +3331,7 @@ void DroidStar::flushHoselinePostQueue()
     });
 }
 
-void DroidStar::handleHoselinePacket(const QString &packet)
+void DigiSpotTalk::handleHoselinePacket(const QString &packet)
 {
     if (packet.isEmpty()) {
         return;
@@ -3388,7 +3388,7 @@ void DroidStar::handleHoselinePacket(const QString &packet)
     }
 }
 
-void DroidStar::handleHoselineMqttPayload(const QString &topic, const QString &payloadStr)
+void DigiSpotTalk::handleHoselineMqttPayload(const QString &topic, const QString &payloadStr)
 {
     if (topic != QStringLiteral("LH") && topic != QStringLiteral("LH-Startup")) {
         return;
@@ -3458,7 +3458,7 @@ void DroidStar::handleHoselineMqttPayload(const QString &topic, const QString &p
     m_hoselineDirty = true;
 }
 
-void DroidStar::onHoselineUiTick()
+void DigiSpotTalk::onHoselineUiTick()
 {
     if (!m_hoselineActive) {
         return;
@@ -3502,7 +3502,7 @@ void DroidStar::onHoselineUiTick()
     }
 }
 
-QVariantList DroidStar::getHoselineCalls() const
+QVariantList DigiSpotTalk::getHoselineCalls() const
 {
     const qint64 nowSec = QDateTime::currentSecsSinceEpoch();
     const QStringList favList = loadFavouriteTGIDs();
@@ -3553,7 +3553,7 @@ QVariantList DroidStar::getHoselineCalls() const
     return out;
 }
 
-QVariantList DroidStar::getActiveFavouriteCalls() const
+QVariantList DigiSpotTalk::getActiveFavouriteCalls() const
 {
     const qint64 nowSec = QDateTime::currentSecsSinceEpoch();
     const QStringList favList = loadFavouriteTGIDs();
@@ -3631,7 +3631,7 @@ QVariantList DroidStar::getActiveFavouriteCalls() const
     return out;
 }
 
-QVariantMap DroidStar::getHoselineStatus() const
+QVariantMap DigiSpotTalk::getHoselineStatus() const
 {
     const qint64 nowSec = QDateTime::currentSecsSinceEpoch();
     const QStringList favList = loadFavouriteTGIDs();
@@ -3664,7 +3664,7 @@ QVariantMap DroidStar::getHoselineStatus() const
 
 
 
-/*void DroidStar::setPlaybackDevice(const QString &deviceName) {
+/*void DigiSpotTalk::setPlaybackDevice(const QString &deviceName) {
     if (m_audioEngine) {
         m_audioEngine->setOutputDevice(deviceName);
     } else {
@@ -3672,7 +3672,7 @@ QVariantMap DroidStar::getHoselineStatus() const
     }
 }
 
-void DroidStar::setCaptureDevice(const QString &deviceName) {
+void DigiSpotTalk::setCaptureDevice(const QString &deviceName) {
     if (m_audioEngine) {
         m_audioEngine->setInputDevice(deviceName);
     } else {
@@ -3680,7 +3680,7 @@ void DroidStar::setCaptureDevice(const QString &deviceName) {
     }
 }*/
 
-QStringList DroidStar::get_playbacks() {
+QStringList DigiSpotTalk::get_playbacks() {
     QStringList friendlyPlaybacks;
     friendlyPlaybacks << "OS Default";
     const QStringList playbacks = m_audioEngine->discover_audio_devices(1);
@@ -3693,7 +3693,7 @@ QStringList DroidStar::get_playbacks() {
     return friendlyPlaybacks;
 }
 
-QStringList DroidStar::get_captures() {
+QStringList DigiSpotTalk::get_captures() {
     QStringList friendlyCaptures;
     friendlyCaptures << "OS Default";
     const QStringList captures = m_audioEngine->discover_audio_devices(0);
@@ -3723,14 +3723,14 @@ void forwardAudioDevice(Mode *mode, const QString &device, bool output)
 }
 } // namespace
 
-void DroidStar::setPlaybackDevice(const QString &deviceName) {
+void DigiSpotTalk::setPlaybackDevice(const QString &deviceName) {
     QString internalDeviceName = m_audioEngine->mapFriendlyNameToDevice(deviceName);
     m_playback = internalDeviceName;
     m_audioEngine->setOutputDevice(internalDeviceName);
     forwardAudioDevice(m_mode, internalDeviceName, true);
 }
 
-void DroidStar::setCaptureDevice(const QString &deviceName) {
+void DigiSpotTalk::setCaptureDevice(const QString &deviceName) {
     QString internalDeviceName = m_audioEngine->mapFriendlyNameToDevice(deviceName);
     m_capture = internalDeviceName;
     m_audioEngine->setInputDevice(internalDeviceName);
@@ -3739,7 +3739,7 @@ void DroidStar::setCaptureDevice(const QString &deviceName) {
 
 
 
-QString DroidStar::get_software_build()
+QString DigiSpotTalk::get_software_build()
 {
     const QString appVer = QCoreApplication::applicationVersion().trimmed();
     if (!appVer.isEmpty()) {
@@ -3755,7 +3755,7 @@ QString DroidStar::get_software_build()
 // Settings "Verify": log in to a BrandMeister/TGIF Homebrew master with the saved password, then
 // log straight out (dmrauthprobe.h). GUI thread, async sockets, no worker threads.
 // A spare ESSID (suffix 99, or 98 if the user's own ESSID is 99) keeps the live session untouched.
-void DroidStar::verify_dmr_auth(const QString &network)
+void DigiSpotTalk::verify_dmr_auth(const QString &network)
 {
     const bool tgif = network.compare(QLatin1String("TGIF"), Qt::CaseInsensitive) == 0;
     const QString net = tgif ? QStringLiteral("TGIF") : QStringLiteral("BM");

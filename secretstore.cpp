@@ -32,13 +32,13 @@
 namespace {
 #if defined(Q_OS_ANDROID)
 const char kAndroidPrefix[] = "ak1:";
-const char kJavaClass[] = "org/dudetronics/droidstar/SecretStore";
+const char kJavaClass[] = "io/github/sappsys/digispottalk/SecretStore";
 #elif defined(Q_OS_WIN)
 const char kDpapiPrefix[] = "dp1:";
 
 QByteArray entropyFor(const QString &name)
 {
-    return QByteArrayLiteral("DroidStar/") + name.toUtf8();
+    return QByteArrayLiteral("DigiSpotTalk/") + name.toUtf8();
 }
 #endif
 } // namespace
@@ -72,7 +72,7 @@ QString seal(const QString &name, const QString &secret)
     DATA_BLOB in { DWORD(plain.size()), reinterpret_cast<BYTE *>(plain.data()) };
     DATA_BLOB ent { DWORD(entropy.size()), reinterpret_cast<BYTE *>(entropy.data()) };
     DATA_BLOB out {};
-    const BOOL ok = CryptProtectData(&in, L"DroidStar", &ent, nullptr, nullptr,
+    const BOOL ok = CryptProtectData(&in, L"DigiSpot Talk", &ent, nullptr, nullptr,
                                      CRYPTPROTECT_UI_FORBIDDEN, &out);
     plain.fill('\0');
     if (!ok)

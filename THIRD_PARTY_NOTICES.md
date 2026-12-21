@@ -1,6 +1,9 @@
 # Third-party notices
 
-DroidStar is free software under the GNU General Public License v3.0 (see `LICENSE`).
+DigiSpot Talk is free software under the GNU General Public License v3.0 (see `LICENSE`).
+It is a modified version of DroidStar: original work Copyright (C) 2019-2021 Doug McLain AD8DP
+(https://github.com/nostar/DroidStar), upstream work Copyright (C) 2024 Rohith Namboothiri VU3LVO
+(https://github.com/rohithzmoi/Droidstar-DMR), modifications Copyright (C) 2026 M8NLR.
 It includes, links or downloads the components below, each under its own licence.
 These notices ship inside the Android APK (`assets/THIRD_PARTY_NOTICES.md`) and in the
 Windows package folder. Exact binary versions and SHA-256 checksums are in

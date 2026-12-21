@@ -1,4 +1,4 @@
-package org.dudetronics.droidstar;
+package io.github.sappsys.digispottalk;
 
 import android.app.AlarmManager;
 import android.app.Notification;
@@ -24,9 +24,9 @@ import java.util.HashSet;
 import java.util.Set;
 
 public final class PlatformBridge {
-    public static final String CHANNEL_ALERTS = "droidstar_alerts";
-    public static final String CHANNEL_LISTEN = "droidstar_listen";
-    private static final String PREFS = "droidstar_platform";
+    public static final String CHANNEL_ALERTS = "digispottalk_alerts";
+    public static final String CHANNEL_LISTEN = "digispottalk_listen";
+    private static final String PREFS = "digispottalk_platform";
     private static final int SMS_NOTIFICATION_ID = 4100;
 
     private static boolean sNativeReady = false;
@@ -51,9 +51,9 @@ public final class PlatformBridge {
             return;
         }
         NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
-        NotificationChannel alerts = new NotificationChannel(CHANNEL_ALERTS, "DroidStar alerts", NotificationManager.IMPORTANCE_HIGH);
+        NotificationChannel alerts = new NotificationChannel(CHANNEL_ALERTS, "DigiSpot Talk alerts", NotificationManager.IMPORTANCE_HIGH);
         alerts.setDescription("Net reminders and DMR messages");
-        NotificationChannel listen = new NotificationChannel(CHANNEL_LISTEN, "DroidStar listening", NotificationManager.IMPORTANCE_LOW);
+        NotificationChannel listen = new NotificationChannel(CHANNEL_LISTEN, "DigiSpot Talk listening", NotificationManager.IMPORTANCE_LOW);
         listen.setDescription("Keeps receive audio running");
         nm.createNotificationChannel(alerts);
         nm.createNotificationChannel(listen);
@@ -242,8 +242,8 @@ public final class PlatformBridge {
 
     private static PendingIntent alarmIntent(Context context, String id, String netId, String title, String body, long whenMs, int mutabilityBase) {
         Intent intent = new Intent(context, AlertReceiver.class);
-        intent.setAction("org.dudetronics.droidstar.ALERT_FIRE");
-        intent.setData(Uri.parse("droidstar://alert/" + Uri.encode(id)));
+        intent.setAction("io.github.sappsys.digispottalk.ALERT_FIRE");
+        intent.setData(Uri.parse("digispottalk://alert/" + Uri.encode(id)));
         intent.putExtra("kind", "fire");
         intent.putExtra("id", id);
         intent.putExtra("netId", netId);
@@ -256,8 +256,8 @@ public final class PlatformBridge {
 
     private static PendingIntent tapIntent(Context context, String kind, String id, int requestCode) {
         Intent intent = new Intent(context, AlertReceiver.class);
-        intent.setAction("org.dudetronics.droidstar.ALERT_TAP");
-        intent.setData(Uri.parse("droidstar://tap/" + kind + "/" + Uri.encode(id)));
+        intent.setAction("io.github.sappsys.digispottalk.ALERT_TAP");
+        intent.setData(Uri.parse("digispottalk://tap/" + kind + "/" + Uri.encode(id)));
         intent.putExtra("kind", "tap");
         intent.putExtra("tapKind", kind);
         intent.putExtra("tapId", id);
@@ -271,7 +271,7 @@ public final class PlatformBridge {
             icon = android.R.drawable.stat_sys_headset;
         }
         return builder.setSmallIcon(icon)
-                .setContentTitle(title == null ? "DroidStar" : title)
+                .setContentTitle(title == null ? "DigiSpot Talk" : title)
                 .setContentText(body == null ? "" : body)
                 .setStyle(new Notification.BigTextStyle().bigText(body == null ? "" : body));
     }

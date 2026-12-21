@@ -91,7 +91,7 @@ HttpManager::HttpManager(QString f, bool u) : QObject(nullptr)
 	m_config_path = QStandardPaths::writableLocation(QStandardPaths::ConfigLocation);
 	m_url = u;
 #if !defined(Q_OS_ANDROID) && !defined(Q_OS_WIN)
-	m_config_path += "/dudetronics";
+	m_config_path += "/M8NLR";
 #endif
 	m_filename = f;
 	m_urlIndex = 0;
@@ -125,7 +125,7 @@ void HttpManager::doRequest()
 	}
 
 	QNetworkRequest req(QUrl(m_candidateUrls.at(m_urlIndex)));
-	req.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("DroidStar/2026"));
+	req.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("DigiSpotTalk/2026"));
 	req.setTransferTimeout(15000);
 	QNetworkReply *reply = m_qnam->get(req);
 	QObject::connect(reply, &QNetworkReply::downloadProgress, reply, [reply](qint64 received, qint64 total) {

@@ -40,7 +40,7 @@ ApplicationWindow {
     height: isMobile ? Screen.height : (isWindows ? 720 : 820)
     minimumWidth: isMobile ? 0 : (isWindows ? 900 : 320)
     minimumHeight: isMobile ? 0 : (isWindows ? 560 : 480)
-    title: qsTr("DroidStar")
+    title: qsTr("DigiSpot Talk")
 
     Tokens { id: t }
 
@@ -83,7 +83,7 @@ ApplicationWindow {
     color: t.bg
 
     // FontAwesome - use absolute QRC path
-    FontLoader { id: fa; source: "qrc:/DroidStar/fontawesome-webfont.ttf" }
+    FontLoader { id: fa; source: "qrc:/DigiSpotTalk/fontawesome-webfont.ttf" }
 
     // Dialogs
     MessageDialog {
@@ -91,8 +91,8 @@ ApplicationWindow {
         title: qsTr("Error")
     }
 
-    // Use the C++ DroidStar instance exposed via context property (has loaded settings)
-    property var droidstar: (typeof droidStar !== "undefined") ? droidStar : null
+    // Use the C++ DigiSpotTalk instance exposed via context property (has loaded settings)
+    property var digispottalk: (typeof digiSpotTalk !== "undefined") ? digiSpotTalk : null
 
     // Context properties exposed from C++ (existing backend)
     property var vuidUpdaterRef: (typeof vuidUpdater !== "undefined") ? vuidUpdater : null
@@ -245,7 +245,7 @@ ApplicationWindow {
     function _authName(n) { return n === "TGIF" ? "TGIF" : "BrandMeister" }
 
     function verifyDmrAuth(nets, auto) {
-        if (!droidstar || typeof droidstar.verify_dmr_auth !== "function") return
+        if (!digispottalk || typeof digispottalk.verify_dmr_auth !== "function") return
         var hasId = parseInt(appState.dmrid) > 0
         var batch = window._authBatch.slice()
         for (var i = 0; i < nets.length; i++) {
@@ -256,7 +256,7 @@ ApplicationWindow {
             if (auto && window._authCheckedKey[n] === window._authKey(n) && window.authStatus[n] !== "unreachable") continue
             if (batch.indexOf(n) < 0) batch.push(n)
             window._setAuthStatus(n, "checking")
-            droidstar.verify_dmr_auth(n)
+            digispottalk.verify_dmr_auth(n)
         }
         window._authBatch = batch
     }
@@ -285,8 +285,8 @@ ApplicationWindow {
     }
 
     Connections {
-        target: droidstar
-        enabled: droidstar !== null
+        target: digispottalk
+        enabled: digispottalk !== null
         ignoreUnknownSignals: true
         function onDmr_auth_result(network, result) {
             var n = String(network)
@@ -310,9 +310,9 @@ ApplicationWindow {
         id: ipv6Watch
         interval: 6000
         onTriggered: {
-            if (!droidstar || !appState.connecting || appState.connected || !appState.ipv6 || appState.mode === "M17") return
+            if (!digispottalk || !appState.connecting || appState.connected || !appState.ipv6 || appState.mode === "M17") return
             appState.ipv6 = false
-            droidstar.set_ipv6(false)
+            digispottalk.set_ipv6(false)
             window.notify(qsTr("IPv6 was blocking the connection. Turned it off and reconnecting."), "", null, "info")
             window.connectOrDisconnect()               // cancel the stuck attempt
             Qt.callLater(window.connectOrDisconnect)   // and connect again over IPv4
@@ -366,23 +366,23 @@ ApplicationWindow {
         var tg = window.smsStandbyRestoreTg
         var pc = window.smsStandbyRestorePc
         window._forgetSmsStandby()
-        if (!droidstar || tg === "") return
+        if (!digispottalk || tg === "") return
         appState.privateCall = pc
         appState.dmrtgid = tg
-        droidstar.set_dmr_pc(pc ? 1 : 0)
-        droidstar.set_dmrtgid(tg)
-        droidstar.tgid_text_changed(tg)
+        digispottalk.set_dmr_pc(pc ? 1 : 0)
+        digispottalk.set_dmrtgid(tg)
+        digispottalk.tgid_text_changed(tg)
     }
 
     function setDmrSmsStandby() {
-        if (!droidstar) return
+        if (!digispottalk) return
         var ownId = String(parseInt(appState.dmrid) || 9990)
         window._rememberHomeTarget()
         appState.privateCall = true
         appState.dmrtgid = ownId
-        droidstar.set_dmr_pc(1)
-        droidstar.set_dmrtgid(ownId)
-        droidstar.tgid_text_changed(ownId)
+        digispottalk.set_dmr_pc(1)
+        digispottalk.set_dmrtgid(ownId)
+        digispottalk.tgid_text_changed(ownId)
         window.smsStandbyActive = true
     }
 
@@ -399,14 +399,14 @@ ApplicationWindow {
     }
 
     function connectDmrShortcut(preferredHost, targetId, isGroup) {
-        if (!droidstar) return
+        if (!digispottalk) return
         if (appState.mode === "DMR" && (appState.connected || appState.connecting)) {
             window.connectOrDisconnect()
             return
         }
         if (appState.connected || appState.connecting) {
             if (appState.txActive) window.txSet(false)
-            droidstar.process_connect()
+            digispottalk.process_connect()
         }
         window._bulkPush = true
         try {
@@ -428,9 +428,9 @@ ApplicationWindow {
                 appState.dmrtgid = String(parseInt(appState.dmrid) || 9990)
             }
             window.smsStandbyActive = true
-            droidstar.set_dmr_pc(appState.privateCall ? 1 : 0)
-            droidstar.set_dmrtgid(appState.dmrtgid)
-            droidstar.tgid_text_changed(appState.dmrtgid)
+            digispottalk.set_dmr_pc(appState.privateCall ? 1 : 0)
+            digispottalk.set_dmrtgid(appState.dmrtgid)
+            digispottalk.tgid_text_changed(appState.dmrtgid)
         } finally {
             window._bulkPush = false
         }
@@ -988,102 +988,102 @@ ApplicationWindow {
     property bool _bulkPush: false
 
     function syncSettingsFromBackend() {
-        if (!droidstar) return
-        appState.callsign = droidstar.get_callsign()
-        appState.dmrid = droidstar.get_dmrid()
-        appState.essid = droidstar.get_essid()
-        appState.bmPass = droidstar.get_bm_password()
-        appState.tgifPass = droidstar.get_tgif_password()
-        if (typeof droidstar.get_asl_password === "function")
-            appState.aslPass = droidstar.get_asl_password()
-        appState.latitude = droidstar.get_latitude()
-        appState.longitude = droidstar.get_longitude()
-        appState.location = droidstar.get_location()
-        appState.description = droidstar.get_description()
-        appState.url = droidstar.get_url()
-        appState.swid = droidstar.get_swid()
-        appState.pkgid = droidstar.get_pkgid()
-        appState.dmrOptions = droidstar.get_dmr_options()
-        appState.dmrtgid = droidstar.get_dmrtgid()
-        appState.mycall = droidstar.get_mycall()
-        appState.urcall = droidstar.get_urcall()
-        appState.rptr1 = droidstar.get_rptr1()
-        appState.rptr2 = droidstar.get_rptr2()
-        appState.txTimeout = droidstar.get_txtimeout()
+        if (!digispottalk) return
+        appState.callsign = digispottalk.get_callsign()
+        appState.dmrid = digispottalk.get_dmrid()
+        appState.essid = digispottalk.get_essid()
+        appState.bmPass = digispottalk.get_bm_password()
+        appState.tgifPass = digispottalk.get_tgif_password()
+        if (typeof digispottalk.get_asl_password === "function")
+            appState.aslPass = digispottalk.get_asl_password()
+        appState.latitude = digispottalk.get_latitude()
+        appState.longitude = digispottalk.get_longitude()
+        appState.location = digispottalk.get_location()
+        appState.description = digispottalk.get_description()
+        appState.url = digispottalk.get_url()
+        appState.swid = digispottalk.get_swid()
+        appState.pkgid = digispottalk.get_pkgid()
+        appState.dmrOptions = digispottalk.get_dmr_options()
+        appState.dmrtgid = digispottalk.get_dmrtgid()
+        appState.mycall = digispottalk.get_mycall()
+        appState.urcall = digispottalk.get_urcall()
+        appState.rptr1 = digispottalk.get_rptr1()
+        appState.rptr2 = digispottalk.get_rptr2()
+        appState.txTimeout = digispottalk.get_txtimeout()
 
-        appState.modemRxFreq = droidstar.get_modemRxFreq()
-        appState.modemTxFreq = droidstar.get_modemTxFreq()
-        appState.modemRxOffset = droidstar.get_modemRxOffset()
-        appState.modemTxOffset = droidstar.get_modemTxOffset()
-        appState.modemRxDCOffset = droidstar.get_modemRxDCOffset()
-        appState.modemTxDCOffset = droidstar.get_modemTxDCOffset()
-        appState.modemRxLevel = droidstar.get_modemRxLevel()
-        appState.modemTxLevel = droidstar.get_modemTxLevel()
-        appState.modemRFLevel = droidstar.get_modemRFLevel()
-        appState.modemTxDelay = droidstar.get_modemTxDelay()
-        appState.modemCWIdTxLevel = droidstar.get_modemCWIdTxLevel()
-        appState.modemDstarTxLevel = droidstar.get_modemDstarTxLevel()
-        appState.modemDMRTxLevel = droidstar.get_modemDMRTxLevel()
-        appState.modemYSFTxLevel = droidstar.get_modemYSFTxLevel()
-        appState.modemP25TxLevel = droidstar.get_modemP25TxLevel()
-        appState.modemNXDNTxLevel = droidstar.get_modemNXDNTxLevel()
-        appState.modemBaud = droidstar.get_modemBaud()
+        appState.modemRxFreq = digispottalk.get_modemRxFreq()
+        appState.modemTxFreq = digispottalk.get_modemTxFreq()
+        appState.modemRxOffset = digispottalk.get_modemRxOffset()
+        appState.modemTxOffset = digispottalk.get_modemTxOffset()
+        appState.modemRxDCOffset = digispottalk.get_modemRxDCOffset()
+        appState.modemTxDCOffset = digispottalk.get_modemTxDCOffset()
+        appState.modemRxLevel = digispottalk.get_modemRxLevel()
+        appState.modemTxLevel = digispottalk.get_modemTxLevel()
+        appState.modemRFLevel = digispottalk.get_modemRFLevel()
+        appState.modemTxDelay = digispottalk.get_modemTxDelay()
+        appState.modemCWIdTxLevel = digispottalk.get_modemCWIdTxLevel()
+        appState.modemDstarTxLevel = digispottalk.get_modemDstarTxLevel()
+        appState.modemDMRTxLevel = digispottalk.get_modemDMRTxLevel()
+        appState.modemYSFTxLevel = digispottalk.get_modemYSFTxLevel()
+        appState.modemP25TxLevel = digispottalk.get_modemP25TxLevel()
+        appState.modemNXDNTxLevel = digispottalk.get_modemNXDNTxLevel()
+        appState.modemBaud = digispottalk.get_modemBaud()
 
-        appState.ipv6 = droidstar.get_ipv6()
-        appState.xrf2ref = droidstar.get_xrf2ref()
-        appState.toggleTx = droidstar.get_toggletx()
-        if (typeof droidstar.get_bm_odtp === "function")
-            appState.bmOdtp = !!droidstar.get_bm_odtp()
-        if (typeof droidstar.is_odtp_active === "function")
-            appState.odtpActive = !!droidstar.is_odtp_active()
+        appState.ipv6 = digispottalk.get_ipv6()
+        appState.xrf2ref = digispottalk.get_xrf2ref()
+        appState.toggleTx = digispottalk.get_toggletx()
+        if (typeof digispottalk.get_bm_odtp === "function")
+            appState.bmOdtp = !!digispottalk.get_bm_odtp()
+        if (typeof digispottalk.is_odtp_active === "function")
+            appState.odtpActive = !!digispottalk.is_odtp_active()
         // TX clarity toggles (NR / HD Voice / Mic Leveler) are owned by the setters
         // below. Do not pull them on every update_settings — capture start on PTT used
         // to emit that signal and snap the switches off mid-QSO.
-        if (typeof droidstar.is_external_mic_active === "function")
-            appState.externalMicActive = !!droidstar.is_external_mic_active()
-        if (typeof droidstar.get_rx_clean === "function")
-            appState.rxClean = !!droidstar.get_rx_clean()
-        if (typeof droidstar.get_spk_preamp_db === "function")
-            appState.spkPreampDb = Math.max(0, Math.min(24, Number(droidstar.get_spk_preamp_db()) || 0))
-        if (typeof droidstar.get_rx_jitter_ms === "function")
-            appState.rxJitterMs = Math.max(0, Math.min(250, Number(droidstar.get_rx_jitter_ms())))
+        if (typeof digispottalk.is_external_mic_active === "function")
+            appState.externalMicActive = !!digispottalk.is_external_mic_active()
+        if (typeof digispottalk.get_rx_clean === "function")
+            appState.rxClean = !!digispottalk.get_rx_clean()
+        if (typeof digispottalk.get_spk_preamp_db === "function")
+            appState.spkPreampDb = Math.max(0, Math.min(24, Number(digispottalk.get_spk_preamp_db()) || 0))
+        if (typeof digispottalk.get_rx_jitter_ms === "function")
+            appState.rxJitterMs = Math.max(0, Math.min(250, Number(digispottalk.get_rx_jitter_ms())))
         else
             appState.rxJitterMs = 200
     }
 
     function syncTxClarityFromBackend() {
-        if (!droidstar) return
-        if (typeof droidstar.get_noise_reduction_mode === "function")
-            appState.noiseReductionMode = droidstar.get_noise_reduction_mode()
-        if (typeof droidstar.get_hd_upscale === "function")
-            appState.hdUpscale = !!droidstar.get_hd_upscale()
-        if (typeof droidstar.get_tx_enhance === "function")
-            appState.txEnhance = !!droidstar.get_tx_enhance()
+        if (!digispottalk) return
+        if (typeof digispottalk.get_noise_reduction_mode === "function")
+            appState.noiseReductionMode = digispottalk.get_noise_reduction_mode()
+        if (typeof digispottalk.get_hd_upscale === "function")
+            appState.hdUpscale = !!digispottalk.get_hd_upscale()
+        if (typeof digispottalk.get_tx_enhance === "function")
+            appState.txEnhance = !!digispottalk.get_tx_enhance()
     }
 
     function _onSettingsUpdated() {
-        if (!droidstar) return
+        if (!digispottalk) return
         syncSettingsFromBackend()
         var saved = hostForMode(appState.mode)
         if (saved && appState.hostsModel && appState.hostsModel.indexOf(saved) >= 0)
             appState.selectedHost = saved
-        appState.recentTgids = droidstar.loadRecentTGIDs()
-        if (typeof droidstar.loadFavouriteTGIDs === "function")
-            appState.favouriteTgids = droidstar.loadFavouriteTGIDs()
+        appState.recentTgids = digispottalk.loadRecentTGIDs()
+        if (typeof digispottalk.loadFavouriteTGIDs === "function")
+            appState.favouriteTgids = digispottalk.loadFavouriteTGIDs()
     }
 
     function hostForMode(mode) {
-        if (!droidstar) return ""
-        if (mode === "REF") return droidstar.get_ref_host()
-        if (mode === "DCS") return droidstar.get_dcs_host()
-        if (mode === "XRF") return droidstar.get_xrf_host()
-        if (mode === "YSF") return droidstar.get_ysf_host()
-        if (mode === "FCS") return droidstar.get_fcs_host()
-        if (mode === "DMR") return droidstar.get_dmr_host()
-        if (mode === "P25") return droidstar.get_p25_host()
-        if (mode === "NXDN") return droidstar.get_nxdn_host()
-        if (mode === "M17") return droidstar.get_m17_host()
-        if (mode === "IAX") return droidstar.get_iax_host()
+        if (!digispottalk) return ""
+        if (mode === "REF") return digispottalk.get_ref_host()
+        if (mode === "DCS") return digispottalk.get_dcs_host()
+        if (mode === "XRF") return digispottalk.get_xrf_host()
+        if (mode === "YSF") return digispottalk.get_ysf_host()
+        if (mode === "FCS") return digispottalk.get_fcs_host()
+        if (mode === "DMR") return digispottalk.get_dmr_host()
+        if (mode === "P25") return digispottalk.get_p25_host()
+        if (mode === "NXDN") return digispottalk.get_nxdn_host()
+        if (mode === "M17") return digispottalk.get_m17_host()
+        if (mode === "IAX") return digispottalk.get_iax_host()
         return ""
     }
 
@@ -1096,10 +1096,10 @@ ApplicationWindow {
     }
 
     function reloadHostsForMode() {
-        if (!droidstar) return
-        droidstar.set_modelchange(true)
-        appState.hostsModel = _toStringArray(droidstar.get_hosts())
-        droidstar.set_modelchange(false)
+        if (!digispottalk) return
+        digispottalk.set_modelchange(true)
+        appState.hostsModel = _toStringArray(digispottalk.get_hosts())
+        digispottalk.set_modelchange(false)
 
         var savedHost = hostForMode(appState.mode)
         if (savedHost && appState.hostsModel.indexOf(savedHost) >= 0) appState.selectedHost = savedHost
@@ -1112,24 +1112,24 @@ ApplicationWindow {
     }
 
     function refreshAudioDevices() {
-        if (!droidstar) return
-        appState.playbacksModel = _toStringArray(droidstar.get_playbacks())
-        appState.capturesModel = _toStringArray(droidstar.get_captures())
+        if (!digispottalk) return
+        appState.playbacksModel = _toStringArray(digispottalk.get_playbacks())
+        appState.capturesModel = _toStringArray(digispottalk.get_captures())
         appState.playback = _pickInList(appState.playbacksModel, appState.playback, "OS Default")
         appState.capture = _pickInList(appState.capturesModel, appState.capture, "OS Default")
     }
 
     function refreshSerialDevices() {
-        if (!droidstar) return
-        appState.vocodersModel = _toStringArray(droidstar.get_vocoders())
-        appState.modemsModel = _toStringArray(droidstar.get_modems())
+        if (!digispottalk) return
+        appState.vocodersModel = _toStringArray(digispottalk.get_vocoders())
+        appState.modemsModel = _toStringArray(digispottalk.get_modems())
         appState.vocoder = _pickInList(appState.vocodersModel, appState.vocoder, "Software vocoder")
         appState.modem = _pickInList(appState.modemsModel, appState.modem, "None")
     }
 
     function initializeFromBackend() {
         if (window.initialized || window.initializing) return
-        if (!droidstar) return
+        if (!digispottalk) return
 
         window.initializing = true
         // CC state comes from TranscriptionEngine's own saved settings; sync it before anything below can throw
@@ -1137,11 +1137,11 @@ ApplicationWindow {
         try {
             window._bulkPush = true
             // Load all settings from QSettings (also calls process_mode_change -> emits mode_changed)
-            droidstar.process_settings()
+            digispottalk.process_settings()
             window._bulkPush = false
 
-            appState.mode = droidstar.get_mode()
-            appState.module = droidstar.get_module()
+            appState.mode = digispottalk.get_mode()
+            appState.module = digispottalk.get_module()
             reloadHostsForMode()
 
             // Sync all other settings from QSettings
@@ -1168,16 +1168,16 @@ ApplicationWindow {
             appState.spkVolume = Math.max(0, Math.min(1, controlSettings.spkVolume))
             appState.agc = true
             controlSettings.agc = true
-            droidstar.set_input_volume(appState.micGain)
-            droidstar.set_output_volume(appState.spkVolume)
-            droidstar.set_agc(appState.agc)
+            digispottalk.set_input_volume(appState.micGain)
+            digispottalk.set_output_volume(appState.spkVolume)
+            digispottalk.set_agc(appState.agc)
             appState.dmrSlot = (controlSettings.dmrSlot === 0) ? 0 : 1
             appState.dmrCc = Math.max(0, Math.min(15, controlSettings.dmrCc))
             appState.modemM17CAN = controlSettings.m17Can || "0"
             appState.m17VoiceFull = !!controlSettings.m17VoiceFull
             appState.ttsVoice = controlSettings.ttsVoice || "Mic"
 
-            // TranscriptionEngine persists its own state in QSettings("dudetronics", "droidstar");
+            // TranscriptionEngine persists its own state in QSettings("M8NLR", "DigiSpotTalk");
             // sync appState from TranscriptionEngine so user's enable/disable choice is preserved across launches.
             if (window.transcriptionEngineRef) {
                 window.transcriptionEngineRef.setUserCallsign(appState.callsign)
@@ -1198,10 +1198,10 @@ ApplicationWindow {
                 window.logHandlerRef.saveLogAsync("logs.json", existingLog)
             }
 
-            appState.monoFont = droidstar.get_monofont()
-            appState.recentTgids = droidstar.loadRecentTGIDs()
-            if (typeof droidstar.loadFavouriteTGIDs === "function")
-                appState.favouriteTgids = droidstar.loadFavouriteTGIDs()
+            appState.monoFont = digispottalk.get_monofont()
+            appState.recentTgids = digispottalk.loadRecentTGIDs()
+            if (typeof digispottalk.loadFavouriteTGIDs === "function")
+                appState.favouriteTgids = digispottalk.loadFavouriteTGIDs()
             window.syncHoselineFromBackend()
             window.updateHoselineStreamLifecycle()
 
@@ -1228,85 +1228,85 @@ ApplicationWindow {
     }
 
     function pushAllSettingsToBackend(host) {
-        droidstar.set_callsign(appState.callsign)
-        droidstar.set_dmrid(appState.dmrid)
-        droidstar.set_protocol(appState.mode)
-        droidstar.set_module(appState.module)
-        droidstar.set_essid(appState.essid)
-        droidstar.set_bm_password(appState.bmPass)
-        droidstar.set_tgif_password(appState.tgifPass)
-        if (typeof droidstar.set_asl_password === "function")
-            droidstar.set_asl_password(appState.aslPass)
-        droidstar.set_latitude(appState.latitude)
-        droidstar.set_longitude(appState.longitude)
-        droidstar.set_location(appState.location)
-        droidstar.set_description(appState.description)
-        droidstar.set_url(appState.url)
-        droidstar.set_swid(appState.swid)
-        droidstar.set_pkgid(appState.pkgid)
-        droidstar.set_dmr_options(appState.dmrOptions)
-        droidstar.set_dmrtgid(appState.dmrtgid)
+        digispottalk.set_callsign(appState.callsign)
+        digispottalk.set_dmrid(appState.dmrid)
+        digispottalk.set_protocol(appState.mode)
+        digispottalk.set_module(appState.module)
+        digispottalk.set_essid(appState.essid)
+        digispottalk.set_bm_password(appState.bmPass)
+        digispottalk.set_tgif_password(appState.tgifPass)
+        if (typeof digispottalk.set_asl_password === "function")
+            digispottalk.set_asl_password(appState.aslPass)
+        digispottalk.set_latitude(appState.latitude)
+        digispottalk.set_longitude(appState.longitude)
+        digispottalk.set_location(appState.location)
+        digispottalk.set_description(appState.description)
+        digispottalk.set_url(appState.url)
+        digispottalk.set_swid(appState.swid)
+        digispottalk.set_pkgid(appState.pkgid)
+        digispottalk.set_dmr_options(appState.dmrOptions)
+        digispottalk.set_dmrtgid(appState.dmrtgid)
         // Legacy parity: don't overwrite backend D-STAR routing with empty values.
-        if (appState.mycall !== "") droidstar.set_mycall(appState.mycall)
-        if (appState.urcall !== "") droidstar.set_urcall(appState.urcall)
-        if (appState.rptr1 !== "") droidstar.set_rptr1(appState.rptr1)
-        if (appState.rptr2 !== "") droidstar.set_rptr2(appState.rptr2)
-        if (appState.usrtxt !== "") droidstar.set_usrtxt(appState.usrtxt)
-        droidstar.set_txtimeout(appState.txTimeout)
-        droidstar.set_modemRxFreq(appState.modemRxFreq)
-        droidstar.set_modemTxFreq(appState.modemTxFreq)
-        droidstar.set_modemRxOffset(appState.modemRxOffset)
-        droidstar.set_modemTxOffset(appState.modemTxOffset)
-        droidstar.set_modemRxDCOffset(appState.modemRxDCOffset)
-        droidstar.set_modemTxDCOffset(appState.modemTxDCOffset)
-        droidstar.set_modemRxLevel(appState.modemRxLevel)
-        droidstar.set_modemTxLevel(appState.modemTxLevel)
-        droidstar.set_modemRFLevel(appState.modemRFLevel)
-        droidstar.set_modemTxDelay(appState.modemTxDelay)
-        droidstar.set_modemCWIdTxLevel(appState.modemCWIdTxLevel)
-        droidstar.set_modemDstarTxLevel(appState.modemDstarTxLevel)
-        droidstar.set_modemDMRTxLevel(appState.modemDMRTxLevel)
-        droidstar.set_modemYSFTxLevel(appState.modemYSFTxLevel)
-        droidstar.set_modemP25TxLevel(appState.modemP25TxLevel)
-        droidstar.set_modemNXDNTxLevel(appState.modemNXDNTxLevel)
-        droidstar.set_modemBaud(appState.modemBaud)
-        droidstar.set_ipv6(appState.ipv6)
-        droidstar.set_xrf2ref(appState.xrf2ref)
-        droidstar.set_toggletx(appState.toggleTx)
-        if (typeof droidstar.set_bm_odtp === "function")
-            droidstar.set_bm_odtp(appState.bmOdtp)
+        if (appState.mycall !== "") digispottalk.set_mycall(appState.mycall)
+        if (appState.urcall !== "") digispottalk.set_urcall(appState.urcall)
+        if (appState.rptr1 !== "") digispottalk.set_rptr1(appState.rptr1)
+        if (appState.rptr2 !== "") digispottalk.set_rptr2(appState.rptr2)
+        if (appState.usrtxt !== "") digispottalk.set_usrtxt(appState.usrtxt)
+        digispottalk.set_txtimeout(appState.txTimeout)
+        digispottalk.set_modemRxFreq(appState.modemRxFreq)
+        digispottalk.set_modemTxFreq(appState.modemTxFreq)
+        digispottalk.set_modemRxOffset(appState.modemRxOffset)
+        digispottalk.set_modemTxOffset(appState.modemTxOffset)
+        digispottalk.set_modemRxDCOffset(appState.modemRxDCOffset)
+        digispottalk.set_modemTxDCOffset(appState.modemTxDCOffset)
+        digispottalk.set_modemRxLevel(appState.modemRxLevel)
+        digispottalk.set_modemTxLevel(appState.modemTxLevel)
+        digispottalk.set_modemRFLevel(appState.modemRFLevel)
+        digispottalk.set_modemTxDelay(appState.modemTxDelay)
+        digispottalk.set_modemCWIdTxLevel(appState.modemCWIdTxLevel)
+        digispottalk.set_modemDstarTxLevel(appState.modemDstarTxLevel)
+        digispottalk.set_modemDMRTxLevel(appState.modemDMRTxLevel)
+        digispottalk.set_modemYSFTxLevel(appState.modemYSFTxLevel)
+        digispottalk.set_modemP25TxLevel(appState.modemP25TxLevel)
+        digispottalk.set_modemNXDNTxLevel(appState.modemNXDNTxLevel)
+        digispottalk.set_modemBaud(appState.modemBaud)
+        digispottalk.set_ipv6(appState.ipv6)
+        digispottalk.set_xrf2ref(appState.xrf2ref)
+        digispottalk.set_toggletx(appState.toggleTx)
+        if (typeof digispottalk.set_bm_odtp === "function")
+            digispottalk.set_bm_odtp(appState.bmOdtp)
 
         // Device selections are applied before connecting (not persisted by backend).
-        droidstar.set_vocoder(appState.vocoder)
-        droidstar.set_modem(appState.modem)
-        droidstar.set_playback(appState.playback)
-        droidstar.set_capture(appState.capture)
-        droidstar.set_input_volume(appState.micGain)
-        droidstar.set_output_volume(appState.spkVolume)
-        droidstar.set_agc(appState.agc)
-        droidstar.set_slot(appState.dmrSlot)
-        droidstar.set_cc(appState.dmrCc)
-        droidstar.set_dmr_pc(appState.privateCall ? 1 : 0)
+        digispottalk.set_vocoder(appState.vocoder)
+        digispottalk.set_modem(appState.modem)
+        digispottalk.set_playback(appState.playback)
+        digispottalk.set_capture(appState.capture)
+        digispottalk.set_input_volume(appState.micGain)
+        digispottalk.set_output_volume(appState.spkVolume)
+        digispottalk.set_agc(appState.agc)
+        digispottalk.set_slot(appState.dmrSlot)
+        digispottalk.set_cc(appState.dmrCc)
+        digispottalk.set_dmr_pc(appState.privateCall ? 1 : 0)
 
         if (host && host !== "") {
-            droidstar.set_dst(host)
-            droidstar.process_host_change(host)
+            digispottalk.set_dst(host)
+            digispottalk.process_host_change(host)
         }
     }
 
     function connectOrDisconnect() {
-        if (!droidstar) return
+        if (!digispottalk) return
 
         // Cancel an in-flight attempt or disconnect: backend toggles to DISCONNECTED.
-        var tuningReconnect = (typeof droidstar.is_tuning_reconnect === "function" && droidstar.is_tuning_reconnect())
+        var tuningReconnect = (typeof digispottalk.is_tuning_reconnect === "function" && digispottalk.is_tuning_reconnect())
         if (appState.connecting || appState.connected || tuningReconnect) {
-            if (typeof droidstar.cancel_tune_reconnect === "function")
-                droidstar.cancel_tune_reconnect()
+            if (typeof digispottalk.cancel_tune_reconnect === "function")
+                digispottalk.cancel_tune_reconnect()
             appState.favScanActive = false
             appState.allScanActive = false
             if (appState.txActive) txSet(false)
             if (appState.connecting || appState.connected) {
-                droidstar.process_connect()
+                digispottalk.process_connect()
             } else {
                 appState.connecting = false
                 appState.connectStatus = 0
@@ -1345,105 +1345,105 @@ ApplicationWindow {
         // Optimistic: reflect the attempt immediately (backend confirms with status 1).
         appState.connecting = true
         appState.connectStatus = 1
-        droidstar.process_connect()
+        digispottalk.process_connect()
     }
 
     // Backend creates a fresh Mode object on every connect, so runtime-only state must be re-sent.
     function applyRuntimeState() {
-        if (!droidstar || !appState.connected) return
-        droidstar.set_input_volume(appState.micGain)
-        droidstar.set_output_volume(appState.spkVolume)
-        droidstar.set_agc(appState.agc)
-        droidstar.set_debug(appState.debug)
+        if (!digispottalk || !appState.connected) return
+        digispottalk.set_input_volume(appState.micGain)
+        digispottalk.set_output_volume(appState.spkVolume)
+        digispottalk.set_agc(appState.agc)
+        digispottalk.set_debug(appState.debug)
         if (appState.mode === "DMR") {
-            droidstar.set_slot(appState.dmrSlot)
-            droidstar.set_cc(appState.dmrCc)
-            droidstar.set_dmr_pc(appState.privateCall ? 1 : 0)
+            digispottalk.set_slot(appState.dmrSlot)
+            digispottalk.set_cc(appState.dmrCc)
+            digispottalk.set_dmr_pc(appState.privateCall ? 1 : 0)
             if (appState.dmrtgid !== "") {
-                droidstar.set_dmrtgid(appState.dmrtgid)
-                droidstar.tgid_text_changed(appState.dmrtgid)
+                digispottalk.set_dmrtgid(appState.dmrtgid)
+                digispottalk.tgid_text_changed(appState.dmrtgid)
             }
         } else if (appState.mode === "M17") {
-            droidstar.m17_rate_changed(appState.m17VoiceFull)
-            droidstar.set_modemM17CAN(appState.modemM17CAN)
+            digispottalk.m17_rate_changed(appState.m17VoiceFull)
+            digispottalk.set_modemM17CAN(appState.modemM17CAN)
         }
         if (typeof USE_FLITE !== "undefined" && USE_FLITE) {
-            droidstar.tts_text_changed(appState.ttsText)
-            droidstar.tts_changed(appState.ttsVoice)
+            digispottalk.tts_text_changed(appState.ttsText)
+            digispottalk.tts_changed(appState.ttsVoice)
         }
     }
 
     function setMicGain(v) {
         appState.micGain = v
-        if (droidstar) droidstar.set_input_volume(v)
+        if (digispottalk) digispottalk.set_input_volume(v)
     }
     function setSpkVolume(v) {
         appState.spkVolume = v
-        if (droidstar) droidstar.set_output_volume(v)
+        if (digispottalk) digispottalk.set_output_volume(v)
     }
     function setSpkPreampDb(db) {
         var clamped = Math.max(0, Math.min(24, Math.round(Number(db) || 0)))
         appState.spkPreampDb = clamped
-        if (droidstar && typeof droidstar.set_spk_preamp_db === "function")
-            droidstar.set_spk_preamp_db(clamped)
+        if (digispottalk && typeof digispottalk.set_spk_preamp_db === "function")
+            digispottalk.set_spk_preamp_db(clamped)
     }
     function setRxJitterMs(ms) {
         var clamped = Math.max(0, Math.min(250, Math.round(Number(ms) || 0)))
         appState.rxJitterMs = clamped
-        if (droidstar && typeof droidstar.set_rx_jitter_ms === "function")
-            droidstar.set_rx_jitter_ms(clamped)
+        if (digispottalk && typeof digispottalk.set_rx_jitter_ms === "function")
+            digispottalk.set_rx_jitter_ms(clamped)
     }
-    function setSwtx(on) { appState.swtx = on; if (droidstar) droidstar.set_swtx(on) }
-    function setSwrx(on) { appState.swrx = on; if (droidstar) droidstar.set_swrx(on) }
-    function setAgc(on) { appState.agc = on; if (droidstar) droidstar.set_agc(on) }
+    function setSwtx(on) { appState.swtx = on; if (digispottalk) digispottalk.set_swtx(on) }
+    function setSwrx(on) { appState.swrx = on; if (digispottalk) digispottalk.set_swrx(on) }
+    function setAgc(on) { appState.agc = on; if (digispottalk) digispottalk.set_agc(on) }
     function setNoiseReductionMode(mode) {
         var m = Math.max(0, Math.min(2, mode | 0))
         appState.noiseReductionMode = m
-        if (droidstar && typeof droidstar.set_noise_reduction_mode === "function")
-            droidstar.set_noise_reduction_mode(m)
+        if (digispottalk && typeof digispottalk.set_noise_reduction_mode === "function")
+            digispottalk.set_noise_reduction_mode(m)
     }
     function setHdUpscale(on) {
         var v = !!on
         appState.hdUpscale = v
-        if (droidstar && typeof droidstar.set_hd_upscale === "function")
-            droidstar.set_hd_upscale(v)
+        if (digispottalk && typeof digispottalk.set_hd_upscale === "function")
+            digispottalk.set_hd_upscale(v)
     }
     function setTxEnhance(on) {
         var v = !!on
         appState.txEnhance = v
-        if (droidstar && typeof droidstar.set_tx_enhance === "function")
-            droidstar.set_tx_enhance(v)
+        if (digispottalk && typeof digispottalk.set_tx_enhance === "function")
+            digispottalk.set_tx_enhance(v)
     }
     function setRxClean(on) {
         var v = !!on
-        if (droidstar && typeof droidstar.set_rx_clean === "function") {
-            droidstar.set_rx_clean(v)
-            if (typeof droidstar.get_rx_clean === "function")
-                appState.rxClean = !!droidstar.get_rx_clean()
+        if (digispottalk && typeof digispottalk.set_rx_clean === "function") {
+            digispottalk.set_rx_clean(v)
+            if (typeof digispottalk.get_rx_clean === "function")
+                appState.rxClean = !!digispottalk.get_rx_clean()
             else
                 appState.rxClean = v
         } else {
             appState.rxClean = v
         }
     }
-    function setDmrSlot(i) { appState.dmrSlot = i; if (droidstar) droidstar.set_slot(i) }
-    function setDmrCc(i) { appState.dmrCc = i; if (droidstar) droidstar.set_cc(i) }
+    function setDmrSlot(i) { appState.dmrSlot = i; if (digispottalk) digispottalk.set_slot(i) }
+    function setDmrCc(i) { appState.dmrCc = i; if (digispottalk) digispottalk.set_cc(i) }
     function setPrivateCall(on) {
         window._forgetSmsStandby()
         appState.privateCall = !!on
         flushPendingEdits()
-        if (droidstar) {
-            droidstar.set_dmr_pc(appState.privateCall ? 1 : 0)
+        if (digispottalk) {
+            digispottalk.set_dmr_pc(appState.privateCall ? 1 : 0)
             if (appState.dmrtgid !== "") {
-                droidstar.set_dmrtgid(appState.dmrtgid)
-                droidstar.tgid_text_changed(appState.dmrtgid)
+                digispottalk.set_dmrtgid(appState.dmrtgid)
+                digispottalk.tgid_text_changed(appState.dmrtgid)
             }
         }
     }
-    function setM17Can(v) { appState.modemM17CAN = v; if (droidstar) droidstar.set_modemM17CAN(v) }
-    function setM17VoiceFull(on) { appState.m17VoiceFull = on; if (droidstar) droidstar.m17_rate_changed(on) }
-    function setTtsVoice(v) { appState.ttsVoice = v; if (droidstar) droidstar.tts_changed(v) }
-    function setTtsText(s) { appState.ttsText = s; if (droidstar) droidstar.tts_text_changed(s) }
+    function setM17Can(v) { appState.modemM17CAN = v; if (digispottalk) digispottalk.set_modemM17CAN(v) }
+    function setM17VoiceFull(on) { appState.m17VoiceFull = on; if (digispottalk) digispottalk.m17_rate_changed(on) }
+    function setTtsVoice(v) { appState.ttsVoice = v; if (digispottalk) digispottalk.tts_changed(v) }
+    function setTtsText(s) { appState.ttsText = s; if (digispottalk) digispottalk.tts_text_changed(s) }
 
     // ── LIVE TRANSCRIPTION & NET TUNING ────────────────────
     function _syncTranscriptTextOnly() {
@@ -1549,7 +1549,7 @@ ApplicationWindow {
     }
 
     function tuneToNet(net) {
-        if (!net || !droidstar) return
+        if (!net || !digispottalk) return
         var targetMode = (net.mode || "").trim()
         var targetHost = (net.host || "").trim()
         var targetModule = (net.module || "A").trim()
@@ -1578,7 +1578,7 @@ ApplicationWindow {
         var wasBusy = (appState.connected || appState.connecting)
         if (wasBusy) {
             if (appState.txActive) window.txSet(false)
-            droidstar.process_connect()
+            digispottalk.process_connect()
         }
 
         if (targetMode !== "" && targetMode !== appState.mode) {
@@ -1608,55 +1608,55 @@ ApplicationWindow {
     }
 
     function setMode(m) {
-        if (!droidstar || m === appState.mode) return
+        if (!digispottalk || m === appState.mode) return
         appState.mode = m
         // process_mode_change saves the mode and emits mode_changed (reloads hosts below).
-        droidstar.process_mode_change(m)
+        digispottalk.process_mode_change(m)
     }
 
     function setHost(h) {
-        if (!droidstar || !h) return
+        if (!digispottalk || !h) return
         appState.selectedHost = h
-        droidstar.set_dst(h)
-        if (!droidstar.get_modelchange()) droidstar.process_host_change(h)
+        digispottalk.set_dst(h)
+        if (!digispottalk.get_modelchange()) digispottalk.process_host_change(h)
     }
 
     function setModule(m) {
         appState.module = m
-        if (droidstar) droidstar.set_module(m)
+        if (digispottalk) digispottalk.set_module(m)
     }
 
     function commitTalkgroup(tg) {
         var v = ("" + tg).trim()
         if (v !== String(appState.dmrtgid || "")) window._forgetSmsStandby()
         appState.dmrtgid = v
-        if (!droidstar) return
-        droidstar.set_dmrtgid(v)
-        droidstar.tgid_text_changed(v)
+        if (!digispottalk) return
+        digispottalk.set_dmrtgid(v)
+        digispottalk.tgid_text_changed(v)
         if (v !== "" && parseInt(v) > 0) {
-            droidstar.addRecentTGID(v)
-            appState.recentTgids = droidstar.loadRecentTGIDs()
+            digispottalk.addRecentTGID(v)
+            appState.recentTgids = digispottalk.loadRecentTGIDs()
         }
     }
 
     function clearRecentTalkgroups() {
-        if (!droidstar) return
-        droidstar.clearRecentTGIDs()
+        if (!digispottalk) return
+        digispottalk.clearRecentTGIDs()
         appState.recentTgids = []
     }
 
     function removeRecentTalkgroup(tg) {
         var v = ("" + (tg || "")).trim()
-        if (!droidstar || v === "") return
-        if (typeof droidstar.removeRecentTGID === "function")
-            droidstar.removeRecentTGID(v)
-        appState.recentTgids = droidstar.loadRecentTGIDs()
+        if (!digispottalk || v === "") return
+        if (typeof digispottalk.removeRecentTGID === "function")
+            digispottalk.removeRecentTGID(v)
+        appState.recentTgids = digispottalk.loadRecentTGIDs()
     }
 
     function getTalkgroupName(tg) {
         var v = ("" + (tg || "")).trim()
-        if (!droidstar || v === "" || typeof droidstar.getTalkgroupName !== "function") return ""
-        return droidstar.getTalkgroupName(v) || ""
+        if (!digispottalk || v === "" || typeof digispottalk.getTalkgroupName !== "function") return ""
+        return digispottalk.getTalkgroupName(v) || ""
     }
 
     function isFavouriteTalkgroup(tg) {
@@ -1667,11 +1667,11 @@ ApplicationWindow {
 
     function toggleFavouriteTalkgroup(tg) {
         var v = ("" + (tg || "")).trim()
-        if (!droidstar || v === "" || !(parseInt(v) > 0)) return
+        if (!digispottalk || v === "" || !(parseInt(v) > 0)) return
         var wasFav = isFavouriteTalkgroup(v)
-        if (typeof droidstar.toggleFavouriteTGID === "function")
-            droidstar.toggleFavouriteTGID(v)
-        appState.favouriteTgids = droidstar.loadFavouriteTGIDs()
+        if (typeof digispottalk.toggleFavouriteTGID === "function")
+            digispottalk.toggleFavouriteTGID(v)
+        appState.favouriteTgids = digispottalk.loadFavouriteTGIDs()
         window.syncHoselineFromBackend()
         window.updateHoselineStreamLifecycle()
         var nm = getTalkgroupName(v)
@@ -1683,10 +1683,10 @@ ApplicationWindow {
 
     function addFavouriteTalkgroup(tg) {
         var v = ("" + (tg || "")).trim()
-        if (!droidstar || v === "" || !(parseInt(v) > 0)) return
-        if (typeof droidstar.addFavouriteTGID === "function")
-            droidstar.addFavouriteTGID(v)
-        appState.favouriteTgids = droidstar.loadFavouriteTGIDs()
+        if (!digispottalk || v === "" || !(parseInt(v) > 0)) return
+        if (typeof digispottalk.addFavouriteTGID === "function")
+            digispottalk.addFavouriteTGID(v)
+        appState.favouriteTgids = digispottalk.loadFavouriteTGIDs()
         window.syncHoselineFromBackend()
         window.updateHoselineStreamLifecycle()
         var nm = getTalkgroupName(v)
@@ -1695,10 +1695,10 @@ ApplicationWindow {
 
     function removeFavouriteTalkgroup(tg) {
         var v = ("" + (tg || "")).trim()
-        if (!droidstar || v === "") return
-        if (typeof droidstar.removeFavouriteTGID === "function")
-            droidstar.removeFavouriteTGID(v)
-        appState.favouriteTgids = droidstar.loadFavouriteTGIDs()
+        if (!digispottalk || v === "") return
+        if (typeof digispottalk.removeFavouriteTGID === "function")
+            digispottalk.removeFavouriteTGID(v)
+        appState.favouriteTgids = digispottalk.loadFavouriteTGIDs()
         window.syncHoselineFromBackend()
         window.updateHoselineStreamLifecycle()
         notify(qsTr("Removed TG %1 from Favourites").arg(v), "", null, "info")
@@ -1706,7 +1706,7 @@ ApplicationWindow {
 
     // Join the saved DMR host. Call after the talkgroup is committed so login links that TG.
     function _connectForTune() {
-        if (!droidstar || appState.connected || appState.connecting) return
+        if (!digispottalk || appState.connected || appState.connecting) return
         if (appState.mode !== "DMR")
             window.setMode("DMR")
         window.connectOrDisconnect()
@@ -1714,7 +1714,7 @@ ApplicationWindow {
 
     function quickSwitchToTalkgroup(tg, silent, asPrivate) {
         var v = String(tg === undefined || tg === null ? "" : tg).replace(/[^0-9]/g, "")
-        if (!droidstar || v === "" || !(parseInt(v) > 0)) return
+        if (!digispottalk || v === "" || !(parseInt(v) > 0)) return
 
         flushPendingEdits()
         if ((appState.callsign || "").trim() === "") {
@@ -1731,7 +1731,7 @@ ApplicationWindow {
             window._resumeTuneTg = v
             window._resumeTuneSilent = !!silent
             if (appState.txActive) window.txSet(false)
-            droidstar.process_connect()
+            digispottalk.process_connect()
             return
         }
 
@@ -1765,14 +1765,14 @@ ApplicationWindow {
 
         var wasConnectedDmr = !!(appState.connected && appState.mode === "DMR")
         var wasConnectedOdtp = !!(wasConnectedDmr &&
-                                  typeof droidstar.is_odtp_active === "function" && droidstar.is_odtp_active())
-        if (typeof droidstar.tune_to_talkgroup === "function") {
-            droidstar.tune_to_talkgroup(v, isPriv)
+                                  typeof digispottalk.is_odtp_active === "function" && digispottalk.is_odtp_active())
+        if (typeof digispottalk.tune_to_talkgroup === "function") {
+            digispottalk.tune_to_talkgroup(v, isPriv)
         } else {
             window.commitTalkgroup(v)
             window._connectForTune()
         }
-        appState.recentTgids = droidstar.loadRecentTGIDs()
+        appState.recentTgids = digispottalk.loadRecentTGIDs()
 
         if (!silent) {
             var nm = getTalkgroupName(v)
@@ -1784,13 +1784,13 @@ ApplicationWindow {
     }
 
     function updateHoselineStreamLifecycle() {
-        if (!droidstar || typeof droidstar.setHoselineActive !== "function") return
+        if (!digispottalk || typeof digispottalk.setHoselineActive !== "function") return
         var shouldRun = (window.currentPage === "scan") ||
                         appState.favScanActive ||
                         appState.allScanActive ||
                         (window._pageSlot === "main" && appState.mode === "DMR" &&
                          appState.favouriteTgids && appState.favouriteTgids.length > 0)
-        droidstar.setHoselineActive(shouldRun)
+        digispottalk.setHoselineActive(shouldRun)
     }
 
     function setFavScanActive(on) {
@@ -1854,8 +1854,8 @@ ApplicationWindow {
     function _evaluateAutoScan(forceImmediate) {
         if (!appState.favScanActive && !appState.allScanActive) return
         if (appState.txActive || appState.connecting) return
-        if (typeof droidstar.is_tuning_reconnect === "function" && droidstar.is_tuning_reconnect()) return
-        if (typeof droidstar.is_auto_tx_punch_pending === "function" && droidstar.is_auto_tx_punch_pending()) return
+        if (typeof digispottalk.is_tuning_reconnect === "function" && digispottalk.is_tuning_reconnect()) return
+        if (typeof digispottalk.is_auto_tx_punch_pending === "function" && digispottalk.is_auto_tx_punch_pending()) return
         // Stay while the radio is decoding a voice call.
         if (appState.connected && appState.data1 !== "") {
             window._lastRxEndMs = Date.now()
@@ -1896,27 +1896,27 @@ ApplicationWindow {
     }
 
     function syncHoselineFromBackend() {
-        if (!droidstar) return
-        if (typeof droidstar.getHoselineStatus === "function") {
-            var st = droidstar.getHoselineStatus()
+        if (!digispottalk) return
+        if (typeof digispottalk.getHoselineStatus === "function") {
+            var st = digispottalk.getHoselineStatus()
             appState.hoselineConnected = !!(st && st.connected)
             appState.hoselineLiveCount = (st && st.liveCount !== undefined) ? st.liveCount : 0
             appState.hoselineActiveFavCount = (st && st.activeFavCount !== undefined) ? st.activeFavCount : 0
         }
-        if (typeof droidstar.getHoselineCalls === "function") {
-            appState.hoselineCalls = droidstar.getHoselineCalls()
+        if (typeof digispottalk.getHoselineCalls === "function") {
+            appState.hoselineCalls = digispottalk.getHoselineCalls()
         }
-        if (typeof droidstar.getActiveFavouriteCalls === "function") {
-            appState.hoselineFavCalls = droidstar.getActiveFavouriteCalls()
+        if (typeof digispottalk.getActiveFavouriteCalls === "function") {
+            appState.hoselineFavCalls = digispottalk.getActiveFavouriteCalls()
         }
         // Closed-loop verification: if our currently tuned BrandMeister talkgroup is live on air
         // on Hoseline, but local RX hasn't started yet after initial link, re-link once
         // (BrandMeister Homebrew only; ODTP subscribes via REWIND_TYPE_SUBSCRIPTION, and Hoseline is BM-only).
-        var odtpOn = (typeof droidstar.is_odtp_active === "function" && droidstar.is_odtp_active())
-        var tgifOn = (typeof droidstar.is_tgif_host === "function" && droidstar.is_tgif_host())
+        var odtpOn = (typeof digispottalk.is_odtp_active === "function" && digispottalk.is_odtp_active())
+        var tgifOn = (typeof digispottalk.is_tgif_host === "function" && digispottalk.is_tgif_host())
         var isBmHost = String(appState.selectedHost || "").toUpperCase().indexOf("BM") === 0 ||
                        String(appState.host || "").toLowerCase().indexOf("brandmeister") >= 0
-        var punchPending = (typeof droidstar.is_auto_tx_punch_pending === "function" && droidstar.is_auto_tx_punch_pending())
+        var punchPending = (typeof digispottalk.is_auto_tx_punch_pending === "function" && digispottalk.is_auto_tx_punch_pending())
         if (appState.connected && appState.mode === "DMR" && isBmHost && !odtpOn && !tgifOn && !appState.privateCall &&
             !appState.txActive && !punchPending && appState.data1 === "" && !window._heardCurrentTg) {
             var tunedTg = String(appState.dmrtgid || "").trim()
@@ -1928,8 +1928,8 @@ ApplicationWindow {
                         if (calls[k] && String(calls[k].tgid) === tunedTg && calls[k].isLive && (calls[k].durationSec | 0) >= 2) {
                             window._relinkRetryCount += 1
                             window._lastRelinkAttemptMs = nowMs
-                            if (typeof droidstar.trigger_auto_tx_punch === "function")
-                                droidstar.trigger_auto_tx_punch(50)
+                            if (typeof digispottalk.trigger_auto_tx_punch === "function")
+                                digispottalk.trigger_auto_tx_punch(50)
                             break
                         }
                     }
@@ -1941,8 +1941,8 @@ ApplicationWindow {
 
     // Maintenance: one tracked batch at a time; onListsUpdateFinished reports the result.
     function _startListUpdate(hosts, ids, message) {
-        if (!droidstar) return
-        if (appState.listsUpdating || !droidstar.update_lists(hosts, ids)) {
+        if (!digispottalk) return
+        if (appState.listsUpdating || !digispottalk.update_lists(hosts, ids)) {
             notify(qsTr("An update is already running."), "", null, "info")
             return
         }
@@ -1965,46 +1965,46 @@ ApplicationWindow {
     // ── TX ──────────────────────────────────────────────────
     function _syncDmrTargetBeforeTx() {
         flushPendingEdits()
-        if (!droidstar) return
+        if (!digispottalk) return
         if (appState.mode === "DMR" || appState.mode === "P25" || appState.mode === "NXDN") {
             if (appState.mode === "DMR") {
-                droidstar.set_dmr_pc(appState.privateCall ? 1 : 0)
+                digispottalk.set_dmr_pc(appState.privateCall ? 1 : 0)
             }
             var v = ("" + (appState.dmrtgid || "")).trim()
             if (v !== "") {
-                droidstar.set_dmrtgid(v)
-                droidstar.tgid_text_changed(v)
+                digispottalk.set_dmrtgid(v)
+                digispottalk.tgid_text_changed(v)
                 if (parseInt(v) > 0) {
-                    droidstar.addRecentTGID(v)
-                    appState.recentTgids = droidstar.loadRecentTGIDs()
+                    digispottalk.addRecentTGID(v)
+                    appState.recentTgids = digispottalk.loadRecentTGIDs()
                 }
             }
         }
     }
 
     function txSet(on) {
-        if (!droidstar) return
+        if (!digispottalk) return
         if (on && !appState.txEnabled) return
         if (on) _syncDmrTargetBeforeTx()
         if (on) _pauseReplayFor("tx")
         appState.txActive = on
-        droidstar.click_tx(on)
+        digispottalk.click_tx(on)
     }
     function txToggle() {
         if (!appState.txEnabled) return
         txSet(!appState.txActive)
     }
     function txPress() {
-        if (!droidstar || !appState.txEnabled || appState.toggleTx) return
+        if (!digispottalk || !appState.txEnabled || appState.toggleTx) return
         _syncDmrTargetBeforeTx()
         _pauseReplayFor("tx")
         appState.txActive = true
-        droidstar.press_tx()
+        digispottalk.press_tx()
     }
     function txRelease() {
-        if (!droidstar || appState.toggleTx || !appState.txActive) return
+        if (!digispottalk || appState.toggleTx || !appState.txActive) return
         appState.txActive = false
-        droidstar.release_tx()
+        digispottalk.release_tx()
     }
 
     // TX time-out timer (legacy parity; also guards a stuck PTT).
@@ -2065,34 +2065,34 @@ ApplicationWindow {
     }
 
     Connections {
-        target: droidstar
-        enabled: droidstar !== null
+        target: digispottalk
+        enabled: digispottalk !== null
 
         function onMode_changed() {
-            if (!droidstar) return
-            appState.mode = droidstar.get_mode()
-            appState.module = droidstar.get_module()
+            if (!digispottalk) return
+            appState.mode = digispottalk.get_mode()
+            appState.module = digispottalk.get_module()
             window.reloadHostsForMode()
         }
 
         function onUpdate_data() {
-            if (!droidstar) return
+            if (!digispottalk) return
             var oldKey = appState._lastQsoKey
             var hadRx = (appState.data1 !== "")
 
-            appState.data1 = droidstar.get_data1()
-            appState.data2 = droidstar.get_data2()
-            appState.data3 = droidstar.get_data3()
-            appState.data4 = droidstar.get_data4()
-            appState.data5 = droidstar.get_data5()
-            appState.data6 = droidstar.get_data6()
-            appState.netstatus = droidstar.get_netstatustxt()
-            appState.outputLevel = droidstar.get_output_level()
-            appState.ambestatus = droidstar.get_ambestatustxt()
-            appState.mmdvmstatus = droidstar.get_mmdvmstatustxt()
-            appState.host = droidstar.get_host()
-            if (typeof droidstar.is_odtp_active === "function")
-                appState.odtpActive = !!droidstar.is_odtp_active()
+            appState.data1 = digispottalk.get_data1()
+            appState.data2 = digispottalk.get_data2()
+            appState.data3 = digispottalk.get_data3()
+            appState.data4 = digispottalk.get_data4()
+            appState.data5 = digispottalk.get_data5()
+            appState.data6 = digispottalk.get_data6()
+            appState.netstatus = digispottalk.get_netstatustxt()
+            appState.outputLevel = digispottalk.get_output_level()
+            appState.ambestatus = digispottalk.get_ambestatustxt()
+            appState.mmdvmstatus = digispottalk.get_mmdvmstatustxt()
+            appState.host = digispottalk.get_host()
+            if (typeof digispottalk.is_odtp_active === "function")
+                appState.odtpActive = !!digispottalk.is_odtp_active()
 
             if (!hadRx && appState.data1 !== "" && !appState.txActive) window._pauseReplayFor("live")
 
@@ -2104,12 +2104,12 @@ ApplicationWindow {
                 window._lastRxEndMs = Date.now()
             }
 
-            appState.label1 = droidstar.get_label1()
-            appState.label2 = droidstar.get_label2()
-            appState.label3 = droidstar.get_label3()
-            appState.label4 = droidstar.get_label4()
-            appState.label5 = droidstar.get_label5()
-            appState.label6 = droidstar.get_label6()
+            appState.label1 = digispottalk.get_label1()
+            appState.label2 = digispottalk.get_label2()
+            appState.label3 = digispottalk.get_label3()
+            appState.label4 = digispottalk.get_label4()
+            appState.label5 = digispottalk.get_label5()
+            appState.label6 = digispottalk.get_label6()
 
             // Trigger the radioid.net lookup even if QSO page is never opened.
             var dmr = parseInt(appState.data2 || "0")
@@ -2147,11 +2147,11 @@ ApplicationWindow {
                 window.notify(qsTr("Update failed for %1. The previous copies are kept.").arg(failed), "", null, "warning")
         }
         function onRecentTgidsUpdated() {
-            if (droidstar) appState.recentTgids = droidstar.loadRecentTGIDs()
+            if (digispottalk) appState.recentTgids = digispottalk.loadRecentTGIDs()
         }
         function onFavouriteTgidsUpdated() {
-            if (droidstar && typeof droidstar.loadFavouriteTGIDs === "function") {
-                appState.favouriteTgids = droidstar.loadFavouriteTGIDs()
+            if (digispottalk && typeof digispottalk.loadFavouriteTGIDs === "function") {
+                appState.favouriteTgids = digispottalk.loadFavouriteTGIDs()
                 window.syncHoselineFromBackend()
             }
         }
@@ -2166,8 +2166,8 @@ ApplicationWindow {
         }
 
         function onUpdate_devices() {
-            if (!droidstar) return
-            appState.hostsModel = window._toStringArray(droidstar.get_hosts())
+            if (!digispottalk) return
+            appState.hostsModel = window._toStringArray(digispottalk.get_hosts())
             window.refreshSerialDevices()
         }
 
@@ -2181,8 +2181,8 @@ ApplicationWindow {
             appState.connecting = (c === 1)
             appState.connected = (c === 2)
             appState.txEnabled = (c === 2)
-            if (typeof droidstar.is_odtp_active === "function")
-                appState.odtpActive = (c === 2) && !!droidstar.is_odtp_active()
+            if (typeof digispottalk.is_odtp_active === "function")
+                appState.odtpActive = (c === 2) && !!digispottalk.is_odtp_active()
 
             if (c !== 2) {
                 // Never show TX or live RX transcription as active unless fully connected
@@ -2196,7 +2196,7 @@ ApplicationWindow {
                 }
             }
             if (c === 0 || c === 5) {
-                droidstar.set_output_level(0)
+                digispottalk.set_output_level(0)
                 appState.outputLevel = 0
                 appState.fetchedFirstName = ""
                 appState.fetchedCountry = ""
@@ -2205,7 +2205,7 @@ ApplicationWindow {
                 window._pendingLogTgid = 0
                 window._pendingLogKey = ""
                 window._lastLoggedKey = ""
-                var isTuningReconn = (c === 0 && typeof droidstar.is_tuning_reconnect === "function" && droidstar.is_tuning_reconnect())
+                var isTuningReconn = (c === 0 && typeof digispottalk.is_tuning_reconnect === "function" && digispottalk.is_tuning_reconnect())
                 if (isTuningReconn) {
                     appState.connecting = true
                 } else if (c === 0 && window._resumeTuneTg !== "") {
@@ -2228,8 +2228,8 @@ ApplicationWindow {
                 // Backend emits in_audio_vol_changed(0.5) right after this signal; apply ours after it.
                 Qt.callLater(window.applyRuntimeState)
             }
-            var authNet = (c === 5 && typeof droidstar.get_auth_failed_network === "function")
-                          ? String(droidstar.get_auth_failed_network()) : ""
+            var authNet = (c === 5 && typeof digispottalk.get_auth_failed_network === "function")
+                          ? String(digispottalk.get_auth_failed_network()) : ""
             if (authNet !== "") {
                 window._setAuthStatus(authNet, "rejected")
                 var ck = Object.assign({}, window._authCheckedKey)
@@ -2237,7 +2237,7 @@ ApplicationWindow {
                 window._authCheckedKey = ck
                 window.showAuthSheet([authNet])
             } else if (c === 5) {
-                errorDialog.text = droidstar.get_error_text()
+                errorDialog.text = digispottalk.get_error_text()
                 if (errorDialog.text === "") errorDialog.text = qsTr("Connection refused.")
                 errorDialog.open()
             }
@@ -2284,13 +2284,13 @@ ApplicationWindow {
             if (appState.toggleTx) return
             if (appState.txActive) window.txRelease()
             appState.toggleTx = true
-            if (droidstar) droidstar.set_toggletx(true)
+            if (digispottalk) digispottalk.set_toggletx(true)
             window.notify(qsTr("%1 is a click-only button, so Toggle TX mode was turned on").arg(name),
                           qsTr("Revert"),
                           function() {
                               if (appState.txActive) window.txSet(false)
                               appState.toggleTx = false
-                              if (droidstar) droidstar.set_toggletx(false)
+                              if (digispottalk) digispottalk.set_toggletx(false)
                               if (window.pttButtonsRef) window.pttButtonsRef.recordAutoSwitchDecision(id, false)
                               window.notify(qsTr("Hold-to-talk restored. The button still works as a toggle."), "", null, "info")
                           }, "info")
@@ -2307,8 +2307,8 @@ ApplicationWindow {
                 // A Bluetooth button hold keeps working with the screen off, so it is left alone.
                 window.txRelease()
             }
-            if (Qt.application.state === Qt.ApplicationClosing && droidstar) {
-                droidstar.reset_connect_status()
+            if (Qt.application.state === Qt.ApplicationClosing && digispottalk) {
+                digispottalk.reset_connect_status()
             }
         }
     }
@@ -2672,7 +2672,7 @@ ApplicationWindow {
                                 id: drawerLogo
                                 anchors.fill: parent
                                 anchors.margins: 4
-                                source: "qrc:/DroidStar/images/droidstar_android.png"
+                                source: "qrc:/DigiSpotTalk/images/digispottalk.png"
                                 sourceSize.width: 128
                                 sourceSize.height: 128
                                 fillMode: Image.PreserveAspectFit
@@ -2682,7 +2682,7 @@ ApplicationWindow {
                                 onStatusChanged: {
                                     // Dev/build fallback: if QRC is missing, try relative file (keeps UI usable).
                                     if (status === Image.Error) {
-                                        source = Qt.resolvedUrl("../images/droidstar_android.png")
+                                        source = Qt.resolvedUrl("../images/digispottalk.png")
                                     }
                                 }
                             }
@@ -2700,7 +2700,7 @@ ApplicationWindow {
                         ColumnLayout {
                             Layout.fillWidth: true
                             spacing: 4
-                            Label { text: qsTr("DroidStar"); font.pixelSize: 20; font.bold: true; color: t.text }
+                            Label { text: qsTr("DigiSpot Talk"); font.pixelSize: 20; font.bold: true; color: t.text }
                             RowLayout {
                                 Layout.fillWidth: true
                                 spacing: 5
@@ -2783,7 +2783,7 @@ ApplicationWindow {
 
             Label {
                 visible: !homeModeSwitch.visible || window.width >= 400
-                text: (window.currentPageItem && window.currentPageItem.title) ? window.currentPageItem.title : qsTr("DroidStar")
+                text: (window.currentPageItem && window.currentPageItem.title) ? window.currentPageItem.title : qsTr("DigiSpot Talk")
                 Layout.fillWidth: true
                 Layout.minimumWidth: 40
                 font.pixelSize: 18
@@ -3186,7 +3186,7 @@ ApplicationWindow {
                 Image {
                     id: splashFullLogo
                     anchors.fill: parent
-                    source: "qrc:/DroidStar/images/droidstar_android_logo.png"
+                    source: "qrc:/DigiSpotTalk/images/digispottalk_logo.png"
                     sourceSize.width: 1024
                     sourceSize.height: 341
                     fillMode: Image.PreserveAspectFit
@@ -3194,7 +3194,7 @@ ApplicationWindow {
                     mipmap: true
                     onStatusChanged: {
                         if (status === Image.Error) {
-                            source = Qt.resolvedUrl("../images/droidstar_android_logo.png")
+                            source = Qt.resolvedUrl("../images/digispottalk_logo.png")
                         }
                     }
                 }
@@ -3364,7 +3364,7 @@ ApplicationWindow {
         running: true
         onTriggered: {
             if (!window.initialized) {
-                if (window.droidstar) window.initializeFromBackend()
+                if (window.digispottalk) window.initializeFromBackend()
                 return
             }
             stop()
@@ -3390,7 +3390,7 @@ ApplicationWindow {
         MainPage {
             objectName: "main"
             app: window
-            droidstarRef: window.droidstar
+            digispottalkRef: window.digispottalk
             appState: window.appStateObj
             vuidUpdaterRef: window.vuidUpdaterRef
             logHandlerRef: window.logHandlerRef
@@ -3401,7 +3401,7 @@ ApplicationWindow {
         SimplePage {
             objectName: "simple"
             app: window
-            droidstarRef: window.droidstar
+            digispottalkRef: window.digispottalk
             appState: window.appStateObj
         }
     }
@@ -3410,7 +3410,7 @@ ApplicationWindow {
         ScanPage {
             objectName: "scan"
             app: window
-            droidstarRef: window.droidstar
+            digispottalkRef: window.digispottalk
             appState: window.appStateObj
         }
     }
@@ -3419,7 +3419,7 @@ ApplicationWindow {
         MessagesPage {
             objectName: "messages"
             app: window
-            droidstarRef: window.droidstar
+            digispottalkRef: window.digispottalk
             appState: window.appStateObj
             smsManagerRef: window.smsManagerRef
             initialThreadKey: window.pendingMessageThread
@@ -3430,7 +3430,7 @@ ApplicationWindow {
         SettingsPage {
             objectName: "settings"
             app: window
-            droidstarRef: window.droidstar
+            digispottalkRef: window.digispottalk
             appState: window.appStateObj
             smsManagerRef: window.smsManagerRef
             pttButtonsRef: window.pttButtonsRef
@@ -3444,7 +3444,7 @@ ApplicationWindow {
             logHandlerRef: window.logHandlerRef
             vuidUpdaterRef: window.vuidUpdaterRef
             appState: window.appStateObj
-            droidstarRef: window.droidstar
+            digispottalkRef: window.digispottalk
         }
     }
     Component {
@@ -3454,7 +3454,7 @@ ApplicationWindow {
             app: window
             netReminderManagerRef: window.netReminderManagerRef
             appState: window.appStateObj
-            droidstarRef: window.droidstar
+            digispottalkRef: window.digispottalk
         }
     }
     Component {
@@ -3471,15 +3471,15 @@ ApplicationWindow {
         HostsPage {
             objectName: "hosts"
             app: window
-            droidstarRef: window.droidstar
-            hostsText: window.droidstar ? window.droidstar.get_local_hosts() : ""
+            digispottalkRef: window.digispottalk
+            hostsText: window.digispottalk ? window.digispottalk.get_local_hosts() : ""
         }
     }
     Component {
         id: aboutPageComponent
         AboutPage {
             objectName: "about"
-            droidstarRef: window.droidstar
+            digispottalkRef: window.digispottalk
         }
     }
 }

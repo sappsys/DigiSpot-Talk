@@ -15,7 +15,7 @@ Popup {
 
     property var app: null
     property var appState: null
-    property var droidstarRef: null
+    property var digispottalkRef: null
     property string mode: ""
     signal talkgroupChosen(string tg, bool asPrivate)
 
@@ -54,12 +54,12 @@ Popup {
     }
 
     function rebuildList() {
-        if (!recentTgSheet.droidstarRef || typeof recentTgSheet.droidstarRef.searchTalkgroups !== "function") {
+        if (!recentTgSheet.digispottalkRef || typeof recentTgSheet.digispottalkRef.searchTalkgroups !== "function") {
             recentTgSheet.filteredModel = []
             return
         }
         var q = recentSearchInput.text.trim()
-        var raw = recentTgSheet.droidstarRef.searchTalkgroups(q, 80)
+        var raw = recentTgSheet.digispottalkRef.searchTalkgroups(q, 80)
         var out = []
         for (var i = 0; i < raw.length; i++) {
             var item = raw[i]

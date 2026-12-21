@@ -675,7 +675,7 @@ void NetReminderManager::rescheduleAll()
                 }
 
                 DSScheduledAlert alert;
-                alert.identifier = QStringLiteral("droidstar.net.%1.%2.%3")
+                alert.identifier = QStringLiteral("digispottalk.net.%1.%2.%3")
                                    .arg(netId)
                                    .arg(startSecs)
                                    .arg(minsBefore);
@@ -683,7 +683,7 @@ void NetReminderManager::rescheduleAll()
                 alert.title = netName;
                 alert.subtitle = subtitle;
                 if (minsBefore == 0) {
-                    alert.body = QStringLiteral("Starting now (%1). Tap to tune in DroidStar.").arg(localStartStr);
+                    alert.body = QStringLiteral("Starting now (%1). Tap to tune in DigiSpot Talk.").arg(localStartStr);
                 } else if (minsBefore % 60 == 0 && minsBefore >= 60) {
                     alert.body = QStringLiteral("Starts in %1 hour%2 (at %3). Tap to tune.")
                                  .arg(minsBefore / 60)

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Print the product version derived from DroidStar.pro (the single source of truth).
+# Print the product version derived from DigiSpotTalk.pro (the single source of truth).
 #   scripts/version.sh            -> 0.45.07d
 #   scripts/version.sh --code     -> 450704
 #   scripts/version.sh --upstream -> 0.45.07
@@ -7,7 +7,7 @@
 # Fails (non-zero) if anything cannot be parsed; callers must not fall back.
 set -euo pipefail
 root=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
-pro=$root/DroidStar.pro
+pro=$root/DigiSpotTalk.pro
 
 field() {
     local v
@@ -19,15 +19,15 @@ field() {
     printf '%s' "$v"
 }
 
-upstream=$(field DROIDSTAR_UPSTREAM_VERSION)
-letter=$(field DROIDSTAR_LETTER)
+upstream=$(field DIGISPOTTALK_UPSTREAM_VERSION)
+letter=$(field DIGISPOTTALK_LETTER)
 if ! [[ $upstream =~ ^[0-9]+\.([0-9]+)\.([0-9]+)$ ]]; then
-    echo "version.sh: bad DROIDSTAR_UPSTREAM_VERSION '$upstream'" >&2
+    echo "version.sh: bad DIGISPOTTALK_UPSTREAM_VERSION '$upstream'" >&2
     exit 1
 fi
 digits="${BASH_REMATCH[1]}${BASH_REMATCH[2]}"
 if ! [[ $letter =~ ^[a-z]$ ]]; then
-    echo "version.sh: DROIDSTAR_LETTER must be a..z, got '$letter'" >&2
+    echo "version.sh: DIGISPOTTALK_LETTER must be a..z, got '$letter'" >&2
     exit 1
 fi
 idx=$(( $(printf '%d' "'$letter") - 96 ))

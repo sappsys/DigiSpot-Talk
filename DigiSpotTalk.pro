@@ -14,33 +14,36 @@ QMAKE_LFLAGS_WINDOWS += --enable-stdcall-fixup
 # Version: the ONLY place to bump. Everything else (Android versionName/Code,
 # APP_VERSION on Android and Windows, the Inno Setup installer, dist/ file names)
 # is derived from these two lines. scripts/check-versions.sh verifies that.
-#   DROIDSTAR_UPSTREAM_VERSION  upstream DroidStar release this line tracks
-#   DROIDSTAR_LETTER            shared Android + Windows product letter, a..z
+#   DIGISPOTTALK_UPSTREAM_VERSION  upstream DroidStar release this line tracks
+#   DIGISPOTTALK_LETTER            shared Android + Windows product letter, a..z
 # Package code = upstream digits * 100 + letter index (a = 1):
 #   0.45.07a -> 450701, 0.45.07d -> 450704, 0.45.08a -> 450801.
 # ---------------------------------------------------------------------------
-DROIDSTAR_UPSTREAM_VERSION = 0.45.07
-DROIDSTAR_LETTER = e
+DIGISPOTTALK_UPSTREAM_VERSION = 0.45.07
+DIGISPOTTALK_LETTER = e
 
-DS_VERSION_PARTS = $$split(DROIDSTAR_UPSTREAM_VERSION, .)
+DS_VERSION_PARTS = $$split(DIGISPOTTALK_UPSTREAM_VERSION, .)
 DS_VERSION_DIGITS = $$member(DS_VERSION_PARTS, 1)$$member(DS_VERSION_PARTS, 2)
 DS_LETTERS = a b c d e f g h i j k l m n o p q r s t u v w x y z
 DS_LETTER_INDEX =
 DS_COUNTER = 0
 for(ds_l, DS_LETTERS) {
     DS_COUNTER = $$num_add($$DS_COUNTER, 1)
-    equals(ds_l, $$DROIDSTAR_LETTER): DS_LETTER_INDEX = $$DS_COUNTER
+    equals(ds_l, $$DIGISPOTTALK_LETTER): DS_LETTER_INDEX = $$DS_COUNTER
 }
-isEmpty(DS_LETTER_INDEX): error("DROIDSTAR_LETTER must be a single letter a..z")
+isEmpty(DS_LETTER_INDEX): error("DIGISPOTTALK_LETTER must be a single letter a..z")
 lessThan(DS_LETTER_INDEX, 10): DS_LETTER_INDEX = 0$$DS_LETTER_INDEX
-DROIDSTAR_VERSION = $${DROIDSTAR_UPSTREAM_VERSION}$${DROIDSTAR_LETTER}
-DROIDSTAR_VERSION_CODE = $${DS_VERSION_DIGITS}$${DS_LETTER_INDEX}
+DIGISPOTTALK_VERSION = $${DIGISPOTTALK_UPSTREAM_VERSION}$${DIGISPOTTALK_LETTER}
+DIGISPOTTALK_VERSION_CODE = $${DS_VERSION_DIGITS}$${DS_LETTER_INDEX}
 
-VERSION = $$DROIDSTAR_UPSTREAM_VERSION
-win32:RC_ICONS = images/droidstar_android.ico
+VERSION = $$DIGISPOTTALK_UPSTREAM_VERSION
+win32:RC_ICONS = images/digispottalk.ico
+win32:QMAKE_TARGET_PRODUCT = DigiSpot Talk
+win32:QMAKE_TARGET_DESCRIPTION = DigiSpot Talk
+win32:QMAKE_TARGET_COMPANY = M8NLR
 # Same product letter as Android for this line. Packaging lives in windows/.
-win32:DEFINES += APP_VERSION=\\\"$${DROIDSTAR_VERSION}\\\"
-win32:DEFINES += DROIDSTAR_WINDOWS=1
+win32:DEFINES += APP_VERSION=\\\"$${DIGISPOTTALK_VERSION}\\\"
+win32:DEFINES += DIGISPOTTALK_WINDOWS=1
 # Neural TX clarity (GTCRN via sherpa-onnx). Windows ships DLLs next to the EXE;
 # Android loads the arm64 .so files through ANDROID_EXTRA_LIBS.
 win32:LIBS += -L$$PWD/third_party/sherpa-onnx/lib/win-x64 -lsherpa-onnx-c-api -lonnxruntime
@@ -73,7 +76,7 @@ SOURCES += \
         DmrDataCodec.cpp \
         DmrSmsManager.cpp \
         dmr.cpp \
-        droidstar.cpp \
+        digispottalk.cpp \
         pttbuttonmanager.cpp \
         pttclassifier.cpp \
         httpmanager.cpp \
@@ -129,7 +132,7 @@ android:SOURCES += androidserialport.cpp android_platform.cpp
 !android:SOURCES += desktop_platform.cpp
 # Saved-password protection (secretstore.h): Android Keystore via SecretStore.java, Windows DPAPI,
 # plaintext fallback elsewhere.
-HEADERS += secretstore.h
+HEADERS += secretstore.h settingsimport.h
 win32:LIBS += -lcrypt32
 
 SOURCES += serialambe.cpp serialmodem.cpp secretstore.cpp
@@ -137,9 +140,9 @@ SOURCES += serialambe.cpp serialmodem.cpp secretstore.cpp
 
 resources.files = main.qml fontawesome-webfont.ttf \
                   qtquickcontrols2.conf \
-                  images/droidstar_android.png \
-                  images/droidstar_android_logo.png \
-                  images/droidstar_android_logo_white.png \
+                  images/digispottalk.png \
+                  images/digispottalk_logo.png \
+                  images/digispottalk_logo_white.png \
                   ui2026/App2026.qml \
                   ui2026/theme/Tokens.qml \
                   ui2026/components/AppCard.qml \
@@ -214,7 +217,7 @@ HEADERS += \
 	DmrDataCodec.h \
 	DmrSmsManager.h \
 	dmr.h \
-	droidstar.h \
+	digispottalk.h \
 	httpmanager.h \
 	iax.h \
 	iaxdefines.h \
@@ -304,10 +307,10 @@ SOURCES += \
 
 android:HEADERS += androidserialport.h
 HEADERS += serialambe.h serialmodem.h
-# Android version name/code come from DROIDSTAR_VERSION at the top of this file.
-android:ANDROID_VERSION_NAME = $$DROIDSTAR_VERSION
-android:ANDROID_VERSION_CODE = $$DROIDSTAR_VERSION_CODE
-android:DEFINES += APP_VERSION=\\\"$${DROIDSTAR_VERSION}\\\"
+# Android version name/code come from DIGISPOTTALK_VERSION at the top of this file.
+android:ANDROID_VERSION_NAME = $$DIGISPOTTALK_VERSION
+android:ANDROID_VERSION_CODE = $$DIGISPOTTALK_VERSION_CODE
+android:DEFINES += APP_VERSION=\\\"$${DIGISPOTTALK_VERSION}\\\"
 # The SDK levels are read by scripts/build-android.sh (androiddeployqt --android-platform)
 # and the CI workflow, so this is the only place to change them.
 android:ANDROID_MIN_SDK_VERSION = 31

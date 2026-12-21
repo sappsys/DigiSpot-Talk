@@ -1,4 +1,4 @@
-package org.dudetronics.droidstar;
+package io.github.sappsys.digispottalk;
 
 import android.app.Activity;
 import android.app.AlertDialog;
@@ -63,7 +63,7 @@ public class ConfigTransferActivity extends Activity {
         Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
         intent.setType("*/*");
-        intent.putExtra(Intent.EXTRA_TITLE, "DroidStar-config.conf");
+        intent.putExtra(Intent.EXTRA_TITLE, "DigiSpot-Talk-config.conf");
         intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[] {
                 "application/octet-stream",
                 "text/plain",

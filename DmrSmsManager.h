@@ -12,7 +12,7 @@
 #include <QVariantList>
 #include <QVariantMap>
 
-class DroidStar;
+class DigiSpotTalk;
 class VUIDUpdater;
 
 class DmrSmsManager : public QObject
@@ -33,7 +33,7 @@ public:
     };
     Q_ENUM(MessageStatus)
 
-    explicit DmrSmsManager(DroidStar *droidStar,
+    explicit DmrSmsManager(DigiSpotTalk *digiSpotTalk,
                            VUIDUpdater *vuidUpdater,
                            QObject *parent = nullptr);
     ~DmrSmsManager() override;
@@ -105,7 +105,7 @@ private:
     static QString timestampNow();
     void notifyModels(int oldUnread);
 
-    DroidStar *m_droidStar { nullptr };
+    DigiSpotTalk *m_digiSpotTalk { nullptr };
     VUIDUpdater *m_vuidUpdater { nullptr };
     mutable QMutex m_mutex;
     QVariantList m_messages;

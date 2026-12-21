@@ -75,7 +75,7 @@ void ensureEnhancerSettingsLoaded()
         return;
     }
     // Load persisted user config for built-in mic (defaults: NR = Neural AI, HD Voice = true, Mic Leveler = false)
-    QSettings settings(QSettings::IniFormat, QSettings::UserScope, QStringLiteral("dudetronics"), QStringLiteral("droidstar"));
+    QSettings settings(QSettings::IniFormat, QSettings::UserScope, QStringLiteral("M8NLR"), QStringLiteral("DigiSpotTalk"));
     const int nrMode = std::clamp(settings.value(QStringLiteral("AUDIO_NR_MODE"), static_cast<int>(AudioEnhancer::NoiseNeural)).toInt(), 0, 2);
     const bool hdOn = settings.value(QStringLiteral("AUDIO_HD_UPSCALE"), true).toBool();
     const bool txOn = settings.value(QStringLiteral("AUDIO_TX_ENHANCE"), false).toBool();

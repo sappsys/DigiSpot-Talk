@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build the arm64 release APK. Requires Qt 6.11.3 Android, NDK 27.2, JDK 17,
 # and android/release/signing.properties plus the release keystore.
-# Output: dist/DroidStar-<ver>-arm64.apk and dist/DroidStar-<ver>-arm64.apk.sha256
+# Output: dist/DigiSpot-Talk-<ver>-arm64.apk and dist/DigiSpot-Talk-<ver>-arm64.apk.sha256
 #
 #   UNSIGNED=1 scripts/build-android.sh   # CI / smoke build, no keystore needed
 set -euo pipefail
@@ -20,7 +20,7 @@ if [ ! -x "$androiddeployqt" ]; then
     exit 1
 fi
 
-# Version and SDK level come only from DroidStar.pro (no fallbacks).
+# Version and SDK level come only from DigiSpotTalk.pro (no fallbacks).
 ver=$("$root/scripts/version.sh")
 target_sdk=$("$root/scripts/version.sh" --target-sdk)
 "$root/scripts/check-versions.sh"
@@ -79,7 +79,7 @@ if [ -f "$toolchain_stamp" ] && [ "$(cat "$toolchain_stamp")" != "$toolchain" ];
 fi
 printf '%s\n' "$toolchain" > "$toolchain_stamp"
 cd "$build"
-"$QT_ANDROID/bin/qmake" "$root/DroidStar.pro" -spec android-clang CONFIG+=release
+"$QT_ANDROID/bin/qmake" "$root/DigiSpotTalk.pro" -spec android-clang CONFIG+=release
 
 # qmake puts APP_VERSION into DEFINES, but make will not rebuild .o files when only
 # those defines change. Invalidate objects when the Android letter version moves so
@@ -87,15 +87,15 @@ cd "$build"
 stamp=$build/.app-version-stamp
 if [ ! -f "$stamp" ] || [ "$(cat "$stamp")" != "$ver" ]; then
     echo "Version stamp $ver: rebuilding objects so APP_VERSION matches."
-    find "$build" -maxdepth 1 \( -name '*.o' -o -name 'moc_*.cpp' -o -name 'libDroidStar_arm64-v8a.so' \) -delete
+    find "$build" -maxdepth 1 \( -name '*.o' -o -name 'moc_*.cpp' -o -name 'libDigiSpotTalk_arm64-v8a.so' \) -delete
     printf '%s\n' "$ver" > "$stamp"
 fi
 
 make -j"$(nproc)"
 
-# Gradle can package a stale copy of libDroidStar. Force the library that was
+# Gradle can package a stale copy of libDigiSpotTalk. Force the library that was
 # just built into the APK tree before androiddeployqt packages it.
-built_lib=$build/libDroidStar_arm64-v8a.so
+built_lib=$build/libDigiSpotTalk_arm64-v8a.so
 apk_lib_dir=$build/android-build/libs/arm64-v8a
 if [ ! -f "$built_lib" ]; then
     echo "Missing built library: $built_lib" >&2
@@ -106,7 +106,7 @@ rm -rf "$build/android-build/build/intermediates/merged_native_libs" \
        "$build/android-build/build/intermediates/dex" \
        "$build/android-build/build/intermediates/javac" 2>/dev/null || true
 mkdir -p "$apk_lib_dir"
-cp -f "$built_lib" "$apk_lib_dir/libDroidStar_arm64-v8a.so"
+cp -f "$built_lib" "$apk_lib_dir/libDigiSpotTalk_arm64-v8a.so"
 lib_hash=$(sha256sum "$built_lib" | awk '{print $1}')
 
 # Licence notices travel inside the APK (assets/THIRD_PARTY_NOTICES.md, LICENSE).
@@ -115,7 +115,7 @@ cp -f "$root/THIRD_PARTY_NOTICES.md" "$build/android-build/assets/THIRD_PARTY_NO
 cp -f "$root/LICENSE" "$build/android-build/assets/LICENSE"
 
 "$androiddeployqt" \
-    --input "$build/android-DroidStar-deployment-settings.json" \
+    --input "$build/android-DigiSpotTalk-deployment-settings.json" \
     --output "$build/android-build" \
     --android-platform "android-$target_sdk" \
     --jdk "$JAVA_HOME" \
@@ -126,10 +126,10 @@ cp -f "$root/LICENSE" "$build/android-build/assets/LICENSE"
 mkdir -p "$root/dist"
 if [ "$UNSIGNED" = "1" ]; then
     apk_src=$build/android-build/build/outputs/apk/release/android-build-release-unsigned.apk
-    apk_dst=$root/dist/DroidStar-$ver-arm64-unsigned.apk
+    apk_dst=$root/dist/DigiSpot-Talk-$ver-arm64-unsigned.apk
 else
     apk_src=$build/android-build/build/outputs/apk/release/android-build-release-signed.apk
-    apk_dst=$root/dist/DroidStar-$ver-arm64.apk
+    apk_dst=$root/dist/DigiSpot-Talk-$ver-arm64.apk
 fi
 cp -f "$apk_src" "$apk_dst"
 
@@ -147,7 +147,7 @@ needles = (
     b"Modification Copyright (C) 2026 M8NLR",
     b"Available update",
     b"73 de M8NLR",
-    b"https://github.com/sappsys/DroidStar-Android",
+    b"https://github.com/sappsys/DigiSpot-Talk",
 )
 with zipfile.ZipFile(apk) as z:
     names = z.namelist()

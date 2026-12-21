@@ -1,4 +1,4 @@
-package org.dudetronics.droidstar;
+package io.github.sappsys.digispottalk;
 
 import android.app.Notification;
 import android.app.Service;
@@ -11,7 +11,7 @@ import android.util.Log;
 
 public class RadioService extends Service {
     private static final int NOTIFICATION_ID = 42;
-    private static final String TAG = "DroidStarRadioService";
+    private static final String TAG = "DigiSpotTalkRadioService";
 
     public static void start(Context context) {
         Intent intent = new Intent(context, RadioService.class);
@@ -37,7 +37,7 @@ public class RadioService extends Service {
         }
         Notification notification = new Notification.Builder(this, PlatformBridge.CHANNEL_LISTEN)
                 .setSmallIcon(icon)
-                .setContentTitle("DroidStar")
+                .setContentTitle("DigiSpot Talk")
                 .setContentText("Listening")
                 .setOngoing(true)
                 .build();

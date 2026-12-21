@@ -28,7 +28,7 @@ Page {
     padding: 0
 
     property var app: null
-    required property var droidstarRef
+    required property var digispottalkRef
     required property var appState
     property var smsManagerRef: null
     property var pttButtonsRef: null
@@ -124,7 +124,7 @@ Page {
     function commitState(prop, setter, v) {
         if (!page.appState) return
         page.appState[prop] = v
-        if (page.droidstarRef && typeof page.droidstarRef[setter] === "function") page.droidstarRef[setter](v)
+        if (page.digispottalkRef && typeof page.digispottalkRef[setter] === "function") page.digispottalkRef[setter](v)
     }
 
     Flickable {
@@ -747,8 +747,8 @@ Page {
                                 sheetTitle: qsTr("Playback device")
                                 onActivated: function(index, text) {
                                     page.appState.playback = text
-                                    page.droidstarRef.setPlaybackDevice(text)
-                                    page.droidstarRef.set_playback(text)
+                                    page.digispottalkRef.setPlaybackDevice(text)
+                                    page.digispottalkRef.set_playback(text)
                                 }
                             }
                         }
@@ -764,8 +764,8 @@ Page {
                                 sheetTitle: qsTr("Capture device")
                                 onActivated: function(index, text) {
                                     page.appState.capture = text
-                                    page.droidstarRef.setCaptureDevice(text)
-                                    page.droidstarRef.set_capture(text)
+                                    page.digispottalkRef.setCaptureDevice(text)
+                                    page.digispottalkRef.set_capture(text)
                                 }
                             }
                         }
@@ -782,7 +782,7 @@ Page {
                                 enabled: !(page.appState && (page.appState.connected || page.appState.connecting))
                                 onActivated: function(index, text) {
                                     page.appState.vocoder = text
-                                    page.droidstarRef.set_vocoder(text)
+                                    page.digispottalkRef.set_vocoder(text)
                                 }
                             }
                         }
@@ -799,7 +799,7 @@ Page {
                                 enabled: !(page.appState && (page.appState.connected || page.appState.connecting))
                                 onActivated: function(index, text) {
                                     page.appState.modem = text
-                                    page.droidstarRef.set_modem(text)
+                                    page.digispottalkRef.set_modem(text)
                                 }
                             }
                         }
@@ -905,7 +905,7 @@ Page {
                             checked: !!(page.appState && page.appState.mmdvmDirect)
                             onToggled: function(on) {
                                 page.appState.mmdvmDirect = on
-                                page.droidstarRef.set_mmdvm_direct(on)
+                                page.digispottalkRef.set_mmdvm_direct(on)
                             }
                         }
                         ToggleRow {
@@ -915,7 +915,7 @@ Page {
                             checked: !!(page.appState && page.appState.debug)
                             onToggled: function(on) {
                                 page.appState.debug = on
-                                page.droidstarRef.set_debug(on)
+                                page.digispottalkRef.set_debug(on)
                             }
                         }
                     }
@@ -1073,8 +1073,8 @@ Page {
                         checked: !!(page.appState && page.appState.bmOdtp)
                         onToggled: function(on) {
                             page.appState.bmOdtp = on
-                            if (page.droidstarRef && typeof page.droidstarRef.set_bm_odtp === "function") {
-                                page.droidstarRef.set_bm_odtp(on)
+                            if (page.digispottalkRef && typeof page.digispottalkRef.set_bm_odtp === "function") {
+                                page.digispottalkRef.set_bm_odtp(on)
                             }
                         }
                     }
@@ -1183,7 +1183,7 @@ Page {
                         checked: !!(page.appState && page.appState.ipv6)
                         onToggled: function(on) {
                             page.appState.ipv6 = on
-                            page.droidstarRef.set_ipv6(on)
+                            page.digispottalkRef.set_ipv6(on)
                         }
                     }
                     ToggleRow {
@@ -1192,7 +1192,7 @@ Page {
                         checked: !!(page.appState && page.appState.xrf2ref)
                         onToggled: function(on) {
                             page.appState.xrf2ref = on
-                            page.droidstarRef.set_xrf2ref(on)
+                            page.digispottalkRef.set_xrf2ref(on)
                         }
                     }
                     ToggleRow {
@@ -1207,7 +1207,7 @@ Page {
                                 else page.app.txRelease()
                             }
                             page.appState.toggleTx = on
-                            page.droidstarRef.set_toggletx(on)
+                            page.digispottalkRef.set_toggletx(on)
                         }
                     }
                 }

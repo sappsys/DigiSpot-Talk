@@ -28,6 +28,7 @@ fixed seed, so runs are repeatable.
 - BPTC(196,96): round trip, every single-bit error, random double errors.
 - RS(12,9): round trip and detection of one- and two-byte errors.
 - YSF FICH: round trip, every single-bit error, random double errors, noise rejected.
+- Settings import: a file exported by DroidStar restores, passwords included.
 - M17 convolutional code: LSF and data frames round-trip, single-bit errors corrected.
 
 ## Bugs found by this suite (fixed)

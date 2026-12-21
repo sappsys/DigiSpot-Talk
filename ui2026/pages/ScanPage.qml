@@ -28,7 +28,7 @@ Page {
     padding: 0
 
     property var app: null
-    required property var droidstarRef
+    required property var digispottalkRef
     required property var appState
 
     Tokens { id: t }
@@ -70,7 +70,7 @@ Page {
                 label: qsTr("Refresh")
                 showLabel: false
                 onClicked: {
-                    if (page.droidstarRef) page.droidstarRef.refreshHoseline()
+                    if (page.digispottalkRef) page.digispottalkRef.refreshHoseline()
                     if (page.app) page.app.notify(qsTr("Refreshing live activity…"), "", null, "info")
                 }
             }

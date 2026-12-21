@@ -135,7 +135,7 @@ QString extractBundledGtcrnModel()
     }
 
     const QString dstPath = modelsDir + QStringLiteral("/gtcrn_simple.onnx");
-    QFile qrcFile(QStringLiteral(":/DroidStar/third_party/sherpa-onnx/models/gtcrn_simple.onnx"));
+    QFile qrcFile(QStringLiteral(":/DigiSpotTalk/third_party/sherpa-onnx/models/gtcrn_simple.onnx"));
     if (!qrcFile.exists()) {
         const QFileInfo localFile(QStringLiteral("third_party/sherpa-onnx/models/gtcrn_simple.onnx"));
         if (localFile.exists() && localFile.size() > 100000) {

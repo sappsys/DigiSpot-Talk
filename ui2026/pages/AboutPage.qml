@@ -28,7 +28,7 @@ Page {
     title: qsTr("About")
     padding: 0
 
-    required property var droidstarRef
+    required property var digispottalkRef
     property Component headerActions: null
     readonly property bool androidBuild: Qt.platform.os === "android"
     readonly property bool windowsBuild: Qt.platform.os === "windows"
@@ -37,12 +37,12 @@ Page {
 
     background: Rectangle { color: t.bg }
 
-    readonly property string buildVer: page.droidstarRef ? page.droidstarRef.get_software_build() : ""
-    readonly property string updatePhase: page.droidstarRef ? (page.droidstarRef.appUpdatePhase || "") : ""
-    readonly property string updateAvailable: page.droidstarRef ? (page.droidstarRef.appUpdateAvailable || "") : ""
-    readonly property bool updateNewer: page.droidstarRef ? !!page.droidstarRef.appUpdateNewer : false
-    readonly property int updatePercent: page.droidstarRef ? page.droidstarRef.appUpdatePercent : -1
-    readonly property string updateDetail: page.droidstarRef ? (page.droidstarRef.appUpdateDetail || "") : ""
+    readonly property string buildVer: page.digispottalkRef ? page.digispottalkRef.get_software_build() : ""
+    readonly property string updatePhase: page.digispottalkRef ? (page.digispottalkRef.appUpdatePhase || "") : ""
+    readonly property string updateAvailable: page.digispottalkRef ? (page.digispottalkRef.appUpdateAvailable || "") : ""
+    readonly property bool updateNewer: page.digispottalkRef ? !!page.digispottalkRef.appUpdateNewer : false
+    readonly property int updatePercent: page.digispottalkRef ? page.digispottalkRef.appUpdatePercent : -1
+    readonly property string updateDetail: page.digispottalkRef ? (page.digispottalkRef.appUpdateDetail || "") : ""
 
     readonly property string availableLabel: {
         if (page.updatePhase === "checking")
@@ -72,16 +72,16 @@ Page {
     readonly property bool aboutCurrent: parent && parent.isCurrent === true
 
     function requestUpdateCheck() {
-        if (page.androidBuild && page.droidstarRef)
-            page.droidstarRef.check_app_update()
+        if (page.androidBuild && page.digispottalkRef)
+            page.digispottalkRef.check_app_update()
     }
 
     Component.onCompleted: page.requestUpdateCheck()
     onAboutCurrentChanged: if (page.aboutCurrent) page.requestUpdateCheck()
 
     Connections {
-        target: page.droidstarRef
-        enabled: !!page.droidstarRef
+        target: page.digispottalkRef
+        enabled: !!page.digispottalkRef
         function onConfig_transfer(result, detail) {
             settingsDetail.text = detail || ""
             settingsDetail.warning = (result === "failed")
@@ -112,7 +112,7 @@ Page {
                     Image {
                         id: aboutWhiteLogo
                         readonly property real targetW: Math.min(Math.max(180, parent.width - 24), 260)
-                        source: "qrc:/DroidStar/images/droidstar_android_logo_white.png"
+                        source: "qrc:/DigiSpotTalk/images/digispottalk_logo_white.png"
                         sourceSize.width: 684
                         sourceSize.height: 228
                         Layout.preferredWidth: targetW
@@ -124,7 +124,7 @@ Page {
                         asynchronous: true
                         onStatusChanged: {
                             if (status === Image.Error) {
-                                source = Qt.resolvedUrl("../../images/droidstar_android_logo_white.png")
+                                source = Qt.resolvedUrl("../../images/digispottalk_logo_white.png")
                             }
                         }
                     }
@@ -157,9 +157,9 @@ Page {
                         rowSpacing: 4
 
                         Label { text: qsTr("Architecture"); color: t.textMuted; font.pixelSize: t.fsSmall }
-                        Label { Layout.fillWidth: true; text: page.droidstarRef ? page.droidstarRef.get_arch() : ""; color: t.text; font.pixelSize: t.fsSmall; elide: Text.ElideRight }
+                        Label { Layout.fillWidth: true; text: page.digispottalkRef ? page.digispottalkRef.get_arch() : ""; color: t.text; font.pixelSize: t.fsSmall; elide: Text.ElideRight }
                         Label { text: qsTr("Build ABI"); color: t.textMuted; font.pixelSize: t.fsSmall }
-                        Label { Layout.fillWidth: true; text: page.droidstarRef ? page.droidstarRef.get_build_abi() : ""; color: t.text; font.pixelSize: t.fsSmall; elide: Text.ElideRight }
+                        Label { Layout.fillWidth: true; text: page.digispottalkRef ? page.digispottalkRef.get_build_abi() : ""; color: t.text; font.pixelSize: t.fsSmall; elide: Text.ElideRight }
                         Label { text: qsTr("Software"); color: t.textMuted; font.pixelSize: t.fsSmall }
                         Label { Layout.fillWidth: true; text: page.buildVer; color: t.text; font.pixelSize: t.fsSmall; elide: Text.ElideRight }
                     }
@@ -202,7 +202,7 @@ Page {
                         glyph: "\uf019"
                         tone: page.updateNewer && page.updatePhase !== "downloading" ? "primary" : "neutral"
                         enabled: page.updateNewer && page.updatePhase !== "downloading"
-                        onClicked: if (page.droidstarRef) page.droidstarRef.install_app_update()
+                        onClicked: if (page.digispottalkRef) page.digispottalkRef.install_app_update()
                     }
                 }
             }
@@ -241,13 +241,13 @@ Page {
                             text: qsTr("Export settings")
                             glyph: "\uf0c7"
                             tone: "primary"
-                            onClicked: if (page.droidstarRef) page.droidstarRef.save_config()
+                            onClicked: if (page.digispottalkRef) page.digispottalkRef.save_config()
                         }
                         AppButton {
                             Layout.fillWidth: true
                             text: qsTr("Restore settings")
                             glyph: "\uf0e2"
-                            onClicked: if (page.droidstarRef) page.droidstarRef.restore_config()
+                            onClicked: if (page.digispottalkRef) page.digispottalkRef.restore_config()
                         }
                     }
                 }
@@ -330,7 +330,7 @@ Page {
                         Layout.fillWidth: true
                         text: qsTr("GitHub Project Page")
                         glyph: "\uf09b"
-                        onClicked: Qt.openUrlExternally("https://github.com/sappsys/DroidStar-Android")
+                        onClicked: Qt.openUrlExternally("https://github.com/sappsys/DigiSpot-Talk")
                     }
                 }
             }

@@ -1,5 +1,5 @@
 # Build a self-contained Windows x64 folder under dist/.
-# MinGW only: DroidStar.pro links MinGW import libraries (third_party/sherpa-onnx
+# MinGW only: DigiSpotTalk.pro links MinGW import libraries (third_party/sherpa-onnx
 # lib/win-x64/*.dll.a), -static-libgcc and -lz, none of which work with MSVC.
 # Run on Windows (or under Wine) with the Qt 6.11.3 mingw_64 kit and the matching
 # Qt MinGW toolchain (Tools\mingw1310_64) on PATH.
@@ -16,16 +16,16 @@ $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
 Set-Location $root
 
-# --- Version: derived from DroidStar.pro, same rules as scripts/version.sh -------
-$pro = Get-Content (Join-Path $root "DroidStar.pro")
-$upLine = $pro | Where-Object { $_ -match '^DROIDSTAR_UPSTREAM_VERSION\s*=\s*(\S+)' } | Select-Object -First 1
-if (-not $upLine) { throw "DROIDSTAR_UPSTREAM_VERSION not found in DroidStar.pro" }
-$null = $upLine -match '^DROIDSTAR_UPSTREAM_VERSION\s*=\s*(\S+)'; $upstream = $Matches[1]
-$letterLine = $pro | Where-Object { $_ -match '^DROIDSTAR_LETTER\s*=\s*([a-z])\s*$' } | Select-Object -First 1
-if (-not $letterLine) { throw "DROIDSTAR_LETTER (a..z) not found in DroidStar.pro" }
-$null = $letterLine -match '^DROIDSTAR_LETTER\s*=\s*([a-z])'; $letter = $Matches[1]
+# --- Version: derived from DigiSpotTalk.pro, same rules as scripts/version.sh -------
+$pro = Get-Content (Join-Path $root "DigiSpotTalk.pro")
+$upLine = $pro | Where-Object { $_ -match '^DIGISPOTTALK_UPSTREAM_VERSION\s*=\s*(\S+)' } | Select-Object -First 1
+if (-not $upLine) { throw "DIGISPOTTALK_UPSTREAM_VERSION not found in DigiSpotTalk.pro" }
+$null = $upLine -match '^DIGISPOTTALK_UPSTREAM_VERSION\s*=\s*(\S+)'; $upstream = $Matches[1]
+$letterLine = $pro | Where-Object { $_ -match '^DIGISPOTTALK_LETTER\s*=\s*([a-z])\s*$' } | Select-Object -First 1
+if (-not $letterLine) { throw "DIGISPOTTALK_LETTER (a..z) not found in DigiSpotTalk.pro" }
+$null = $letterLine -match '^DIGISPOTTALK_LETTER\s*=\s*([a-z])'; $letter = $Matches[1]
 $ver = "$upstream$letter"
-Write-Host "Building DroidStar $ver for Windows x64 (MinGW)"
+Write-Host "Building DigiSpot Talk $ver for Windows x64 (MinGW)"
 
 # --- Qt kit: MinGW only ---------------------------------------------------------
 if (-not $QtDir) {
@@ -37,7 +37,7 @@ if (-not $QtDir -or -not (Test-Path (Join-Path $QtDir "bin\qmake.exe"))) {
     throw "Set QT_DIR to the Qt 6.11.3 MinGW x64 kit (e.g. C:\Qt\6.11.3\mingw_64). MSVC kits are not supported."
 }
 if ($QtDir -match 'msvc') {
-    throw "QT_DIR points at an MSVC kit ($QtDir). DroidStar.pro links MinGW-only libraries; use the mingw_64 kit."
+    throw "QT_DIR points at an MSVC kit ($QtDir). DigiSpotTalk.pro links MinGW-only libraries; use the mingw_64 kit."
 }
 
 $qmake = Join-Path $QtDir "bin\qmake.exe"
@@ -51,20 +51,20 @@ $build = Join-Path $root "build\windows"
 New-Item -ItemType Directory -Force -Path $build | Out-Null
 Set-Location $build
 
-& $qmake (Join-Path $root "DroidStar.pro") -spec win32-g++ "CONFIG+=release"
+& $qmake (Join-Path $root "DigiSpotTalk.pro") -spec win32-g++ "CONFIG+=release"
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 & mingw32-make -j$env:NUMBER_OF_PROCESSORS
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-$exe = Get-ChildItem -Path $build -Filter "DroidStar.exe" -Recurse | Select-Object -First 1
-if (-not $exe) { throw "DroidStar.exe not found under $build" }
+$exe = Get-ChildItem -Path $build -Filter "DigiSpotTalk.exe" -Recurse | Select-Object -First 1
+if (-not $exe) { throw "DigiSpotTalk.exe not found under $build" }
 
-$dist = Join-Path $root "dist\DroidStar-$ver-windows-x64"
+$dist = Join-Path $root "dist\DigiSpot-Talk-$ver-windows-x64"
 if (Test-Path $dist) { Remove-Item -Recurse -Force $dist }
 New-Item -ItemType Directory -Force -Path $dist | Out-Null
-Copy-Item $exe.FullName (Join-Path $dist "DroidStar.exe")
+Copy-Item $exe.FullName (Join-Path $dist "DigiSpotTalk.exe")
 
-& $windeployqt --release --qmldir (Join-Path $root "ui2026") --compiler-runtime (Join-Path $dist "DroidStar.exe")
+& $windeployqt --release --qmldir (Join-Path $root "ui2026") --compiler-runtime (Join-Path $dist "DigiSpotTalk.exe")
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 # Neural TX clarity (sherpa-onnx / onnxruntime). Linked at build time; ship beside the EXE.
@@ -92,7 +92,7 @@ function Write-Sha256([string]$path) {
 }
 
 # Zip is always derived from the folder (folder is what we rsync / ship as the live package).
-$zip = Join-Path $root "dist\DroidStar-$ver-windows-x64.zip"
+$zip = Join-Path $root "dist\DigiSpot-Talk-$ver-windows-x64.zip"
 if (Test-Path $zip) { Remove-Item -Force $zip }
 Compress-Archive -Path $dist -DestinationPath $zip -Force
 Write-Sha256 $zip
@@ -104,9 +104,9 @@ if ($Installer) {
         }
     }
     if (-not $Iscc -or -not (Test-Path $Iscc)) { throw "ISCC.exe (Inno Setup 6) not found; set ISCC" }
-    & $Iscc "/DMyAppVersion=$ver" (Join-Path $root "windows\installer\DroidStar.iss")
+    & $Iscc "/DMyAppVersion=$ver" (Join-Path $root "windows\installer\DigiSpotTalk.iss")
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-    Write-Sha256 (Join-Path $root "dist\DroidStar-$ver-windows-x64-setup.exe")
+    Write-Sha256 (Join-Path $root "dist\DigiSpot-Talk-$ver-windows-x64-setup.exe")
 }
 
 Write-Host "Windows package: $dist"

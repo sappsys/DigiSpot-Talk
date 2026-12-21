@@ -15,7 +15,7 @@
 	along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-package DroidStar;
+package io.github.sappsys.digispottalk;
 import java.io.IOException;
 import java.util.Arrays;
 import java.util.List;
@@ -45,7 +45,7 @@ public class USBSerialWrapper implements SerialInputOutputManager.Listener {
 	
     UsbSerialPort m_port;
     SerialInputOutputManager usbIoManager;
-    private static final String ACTION_USB_PERMISSION = "org.dudetronics.droidstar.USB_PERMISSION";
+    private static final String ACTION_USB_PERMISSION = "io.github.sappsys.digispottalk.USB_PERMISSION";
     IntentFilter m_filter = new IntentFilter(ACTION_USB_PERMISSION);
     
     UsbManager m_manager;

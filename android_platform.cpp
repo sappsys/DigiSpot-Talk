@@ -97,7 +97,7 @@ void registerNativeCallbacks()
         {"nativeNetDelivered", "(Ljava/lang/String;)V", reinterpret_cast<void *>(jniNetDelivered)},
     };
     QJniEnvironment env;
-    if (!env.registerNativeMethods("org/dudetronics/droidstar/PlatformBridge",
+    if (!env.registerNativeMethods("io/github/sappsys/digispottalk/PlatformBridge",
                                    methods,
                                    int(sizeof(methods) / sizeof(methods[0])))) {
         qWarning("Failed to register PlatformBridge native methods");
@@ -110,7 +110,7 @@ void consumePendingTaps()
     if (!context.isValid()) {
         return;
     }
-    QJniObject::callStaticMethod<void>("org/dudetronics/droidstar/PlatformBridge",
+    QJniObject::callStaticMethod<void>("io/github/sappsys/digispottalk/PlatformBridge",
                                        "drainPendingTaps",
                                        "(Landroid/content/Context;)V",
                                        context.object());
@@ -124,7 +124,7 @@ void platform_notifications_init(DSNotificationTapCallback tapCb, DSNotification
     registerNativeCallbacks();
     QJniObject context = androidContext();
     if (context.isValid()) {
-        QJniObject::callStaticMethod<void>("org/dudetronics/droidstar/PlatformBridge",
+        QJniObject::callStaticMethod<void>("io/github/sappsys/digispottalk/PlatformBridge",
                                            "setNativeReady",
                                            "(Landroid/content/Context;Z)V",
                                            context.object(),
@@ -188,7 +188,7 @@ void platform_notifications_replace_scheduled_alerts(const std::vector<DSSchedul
         env->SetLongArrayRegion(whenMs, 0, n, times.data());
     }
     QJniObject::callStaticMethod<void>(
-        "org/dudetronics/droidstar/PlatformBridge",
+        "io/github/sappsys/digispottalk/PlatformBridge",
         "replaceAlerts",
         "(Landroid/content/Context;[Ljava/lang/String;[Ljava/lang/String;[Ljava/lang/String;[Ljava/lang/String;[J)V",
         context.object(),
@@ -206,7 +206,7 @@ bool platform_notifications_can_schedule_exact_alarms()
         return true;
     }
     return QJniObject::callStaticMethod<jboolean>(
-        "org/dudetronics/droidstar/PlatformBridge",
+        "io/github/sappsys/digispottalk/PlatformBridge",
         "canScheduleExactAlarms",
         "(Landroid/content/Context;)Z",
         context.object());
@@ -219,7 +219,7 @@ void platform_notifications_open_exact_alarm_settings()
         return;
     }
     QJniObject::callStaticMethod<void>(
-        "org/dudetronics/droidstar/PlatformBridge",
+        "io/github/sappsys/digispottalk/PlatformBridge",
         "openExactAlarmSettings",
         "(Landroid/content/Context;)V",
         context.object());
@@ -237,7 +237,7 @@ void platform_notifications_post_sms_alert(const QString &threadId, const QStrin
         return;
     }
     QJniObject::callStaticMethod<void>(
-        "org/dudetronics/droidstar/PlatformBridge",
+        "io/github/sappsys/digispottalk/PlatformBridge",
         "postSms",
         "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V",
         context.object(),
@@ -252,7 +252,7 @@ void android_start_radio_service()
     if (!context.isValid()) {
         return;
     }
-    QJniObject::callStaticMethod<void>("org/dudetronics/droidstar/RadioService",
+    QJniObject::callStaticMethod<void>("io/github/sappsys/digispottalk/RadioService",
                                        "start",
                                        "(Landroid/content/Context;)V",
                                        context.object());

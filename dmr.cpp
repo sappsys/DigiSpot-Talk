@@ -539,7 +539,7 @@ void DMR::request_tgif_talkgroup_switch(uint32_t targetTg, bool forceFallback)
             const QUrl url(QStringLiteral("http://%1:5040/api/sessions/update/%2/%3/4000")
                            .arg(apiHost).arg(repeaterId).arg(slotIdx));
             QNetworkRequest req(url);
-            req.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("DroidStar/2026"));
+            req.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("DigiSpotTalk/2026"));
             req.setTransferTimeout(1500);
             QNetworkReply *reply = m_tgifNam->get(req);
             connect(reply, &QNetworkReply::finished, reply, &QObject::deleteLater);
@@ -555,7 +555,7 @@ void DMR::request_tgif_talkgroup_switch(uint32_t targetTg, bool forceFallback)
     const QUrl url(QStringLiteral("http://%1:5040/api/sessions/update/%2/%3/%4")
                    .arg(apiHost).arg(repeaterId).arg(slotIdx).arg(targetTg));
     QNetworkRequest req(url);
-    req.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("DroidStar/2026"));
+    req.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("DigiSpotTalk/2026"));
     req.setTransferTimeout(1500);
 
     QNetworkReply *reply = m_tgifNam->get(req);
@@ -882,7 +882,7 @@ void DMR::send_odtp_keepalive()
         return;
     }
 
-    const QByteArray desc = QStringLiteral("DroidStar 2026").toUtf8();
+    const QByteArray desc = QStringLiteral("DigiSpot Talk 2026").toUtf8();
     QByteArray verPayload;
     verPayload.resize(5 + desc.size());
     uint8_t *p = reinterpret_cast<uint8_t *>(verPayload.data());

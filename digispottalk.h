@@ -16,8 +16,8 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-#ifndef DROIDSTAR_H
-#define DROIDSTAR_H
+#ifndef DIGISPOTTALK_H
+#define DIGISPOTTALK_H
 
 #include <QObject>
 #include <QVariantMap>
@@ -32,7 +32,7 @@
 class QUdpSocket;
 class QNetworkReply;
 
-class DroidStar : public QObject
+class DigiSpotTalk : public QObject
 {
     Q_OBJECT
     Q_PROPERTY(QStringList playbackDevices READ getPlaybackDevices NOTIFY playbackDevicesChanged)
@@ -47,11 +47,11 @@ class DroidStar : public QObject
 
   
 public:
-    explicit DroidStar(QObject *parent = nullptr);
+    explicit DigiSpotTalk(QObject *parent = nullptr);
     QStringList getPlaybackDevices() const { return m_playbackDevices; }
        QStringList getCaptureDevices() const { return m_captureDevices; }
     AudioEngine* getAudioEngine() const { return m_audioEngine; }
-    ~DroidStar();
+    ~DigiSpotTalk();
     
     Q_INVOKABLE void addRecentTGID(const QString& tgid);
     Q_INVOKABLE void removeRecentTGID(const QString& tgid);

@@ -6,7 +6,7 @@
 #include "DmrSmsManager.h"
 
 #include "DmrDataCodec.h"
-#include "droidstar.h"
+#include "digispottalk.h"
 #include "platform_notifications.h"
 #include "vuidupdater.h"
 
@@ -59,11 +59,11 @@ void writeSnapshotToDisk(const QString &path, int nextId, const QVariantList &sn
 }
 } // namespace
 
-DmrSmsManager::DmrSmsManager(DroidStar *droidStar,
+DmrSmsManager::DmrSmsManager(DigiSpotTalk *digiSpotTalk,
                              VUIDUpdater *vuidUpdater,
                              QObject *parent)
     : QObject(parent),
-      m_droidStar(droidStar),
+      m_digiSpotTalk(digiSpotTalk),
       m_vuidUpdater(vuidUpdater),
       m_saveTimer(new QTimer(this))
 {
@@ -72,17 +72,17 @@ DmrSmsManager::DmrSmsManager(DroidStar *droidStar,
     m_saveTimer->setInterval(120);
     connect(m_saveTimer, &QTimer::timeout, this, &DmrSmsManager::flushSaveAsync);
 
-    QSettings settings(QStringLiteral("dudetronics"), QStringLiteral("droidstar"));
+    QSettings settings(QStringLiteral("M8NLR"), QStringLiteral("DigiSpotTalk"));
     m_defaultFormat = std::clamp(settings.value(QStringLiteral("DMR_SMS_FORMAT"), 0).toInt(), 0, 3);
     m_sendPreambleCsbk = settings.value(QStringLiteral("DMR_SMS_CSBK"), true).toBool();
     load();
 
-    if (m_droidStar) {
-        connect(m_droidStar, &DroidStar::dmr_sms_received,
+    if (m_digiSpotTalk) {
+        connect(m_digiSpotTalk, &DigiSpotTalk::dmr_sms_received,
                 this, &DmrSmsManager::onSmsReceived);
-        connect(m_droidStar, &DroidStar::dmr_sms_send_status,
+        connect(m_digiSpotTalk, &DigiSpotTalk::dmr_sms_send_status,
                 this, &DmrSmsManager::onSmsSendStatus);
-        connect(m_droidStar, &DroidStar::dmr_sms_ack_received,
+        connect(m_digiSpotTalk, &DigiSpotTalk::dmr_sms_ack_received,
                 this, &DmrSmsManager::onSmsAckReceived);
     }
     if (m_vuidUpdater) {
@@ -111,7 +111,7 @@ QString DmrSmsManager::storagePath() const
     QString dir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
     if (dir.isEmpty())
         dir = QStandardPaths::writableLocation(QStandardPaths::ConfigLocation) +
-              QStringLiteral("/dudetronics");
+              QStringLiteral("/M8NLR");
     QDir().mkpath(dir);
     return dir + QStringLiteral("/sms_history.json");
 }
@@ -198,8 +198,8 @@ bool DmrSmsManager::isServiceId(uint32_t id)
 QString DmrSmsManager::labelForId(uint32_t id, bool isGroup) const
 {
     if (isGroup) {
-        if (m_droidStar) {
-            const QString tgName = m_droidStar->getTalkgroupName(QString::number(id));
+        if (m_digiSpotTalk) {
+            const QString tgName = m_digiSpotTalk->getTalkgroupName(QString::number(id));
             if (!tgName.isEmpty())
                 return QStringLiteral("TG %1 • %2").arg(id).arg(tgName);
         }
@@ -211,8 +211,8 @@ QString DmrSmsManager::labelForId(uint32_t id, bool isGroup) const
     if (id == 262995U) return tr("BM SMSC");
     if (isAprsGatewayId(id))
         return tr("BM APRS Gateway (%1)").arg(id);
-    if (m_droidStar) {
-        const QString call = m_droidStar->lookupCallsignForDmrId(id);
+    if (m_digiSpotTalk) {
+        const QString call = m_digiSpotTalk->lookupCallsignForDmrId(id);
         if (!call.isEmpty())
             return call;
     }
@@ -222,8 +222,8 @@ QString DmrSmsManager::labelForId(uint32_t id, bool isGroup) const
 QString DmrSmsManager::subtitleForId(uint32_t id, bool isGroup) const
 {
     if (isGroup) {
-        if (m_droidStar) {
-            const QString tgName = m_droidStar->getTalkgroupName(QString::number(id));
+        if (m_digiSpotTalk) {
+            const QString tgName = m_digiSpotTalk->getTalkgroupName(QString::number(id));
             if (!tgName.isEmpty())
                 return tgName;
         }
@@ -377,8 +377,8 @@ QVariantMap DmrSmsManager::resolveTarget(const QString &input, bool isGroup) con
 
     bool ok = false;
     uint32_t id = cleaned.toUInt(&ok);
-    if (!ok && !isGroup && m_droidStar) {
-        id = m_droidStar->lookupDmrIdForCallsign(cleaned);
+    if (!ok && !isGroup && m_digiSpotTalk) {
+        id = m_digiSpotTalk->lookupDmrIdForCallsign(cleaned);
         ok = id > 0U;
     }
     result.insert(QStringLiteral("valid"), ok && id > 0U);
@@ -472,8 +472,8 @@ QVariantList DmrSmsManager::searchRecipients(const QString &query,
 
     if (isGroup) {
         // 2. Talkgroup directory search
-        if (m_droidStar) {
-            const QVariantList tgs = m_droidStar->searchTalkgroups(q, 14);
+        if (m_digiSpotTalk) {
+            const QVariantList tgs = m_digiSpotTalk->searchTalkgroups(q, 14);
             for (const QVariant &v : tgs) {
                 const QVariantMap m = v.toMap();
                 const uint32_t tgId = m.value(QStringLiteral("tgid")).toString().toUInt();
@@ -500,8 +500,8 @@ QVariantList DmrSmsManager::searchRecipients(const QString &query,
     appendCandidate(262994U, labelForId(262994U), tr("RPT, or <CALLSIGN> <text> to a pager"), tr("Service"));
 
     // 3. Fast DMR Callsign / ID search
-    if (m_droidStar && !q.isEmpty()) {
-        const QVariantList contacts = m_droidStar->searchDmrContacts(q, 12);
+    if (m_digiSpotTalk && !q.isEmpty()) {
+        const QVariantList contacts = m_digiSpotTalk->searchDmrContacts(q, 12);
         for (const QVariant &v : contacts) {
             const QVariantMap c = v.toMap();
             const uint32_t cid = c.value(QStringLiteral("id")).toUInt();
@@ -517,7 +517,7 @@ QVariantList DmrSmsManager::searchRecipients(const QString &query,
 
 bool DmrSmsManager::canSend() const
 {
-    return m_droidStar && m_droidStar->isDmrConnected();
+    return m_digiSpotTalk && m_digiSpotTalk->isDmrConnected();
 }
 
 int DmrSmsManager::sendMessage(const QString &targetIdOrCall, const QString &text,
@@ -539,7 +539,7 @@ int DmrSmsManager::sendMessage(const QString &targetIdOrCall, const QString &tex
     const int id = nextMessageId();
     const QString key = threadKeyFor(peerId, isGroup);
     const QString ts = timestampNow();
-    const bool isOdtp = m_droidStar && m_droidStar->is_odtp_active();
+    const bool isOdtp = m_digiSpotTalk && m_digiSpotTalk->is_odtp_active();
     const QString fmtLabel = isOdtp
         ? QStringLiteral("ODTP")
         : DmrDataCodec::formatDisplayName(static_cast<DmrDataCodec::SmsFormat>(format));
@@ -574,7 +574,7 @@ int DmrSmsManager::sendMessage(const QString &targetIdOrCall, const QString &tex
     notifyModels(oldUnread);
 
     const int wireFormat = format | (m_sendPreambleCsbk ? 0 : 0x100);
-    m_droidStar->requestDmrSms(id, peerId, body, isGroup, wireFormat);
+    m_digiSpotTalk->requestDmrSms(id, peerId, body, isGroup, wireFormat);
     return id;
 }
 
@@ -621,7 +621,7 @@ int DmrSmsManager::retryMessage(int msgId)
     scheduleSave();
     notifyModels(oldUnread);
     const int wireFormat = format | (m_sendPreambleCsbk ? 0 : 0x100);
-    m_droidStar->requestDmrSms(msgId, peerId, body, isGroup, wireFormat);
+    m_digiSpotTalk->requestDmrSms(msgId, peerId, body, isGroup, wireFormat);
     return msgId;
 }
 
@@ -720,8 +720,8 @@ void DmrSmsManager::onSmsReceived(uint32_t srcId, uint32_t dstId,
     scheduleSave();
     notifyModels(oldUnread);
 
-    if (replyMs >= 0 && m_droidStar) {
-        emit m_droidStar->update_log(QStringLiteral("DMR SMS: reply from %1 after %2 s")
+    if (replyMs >= 0 && m_digiSpotTalk) {
+        emit m_digiSpotTalk->update_log(QStringLiteral("DMR SMS: reply from %1 after %2 s")
                                          .arg(senderCall).arg(replyMs / 1000.0, 0, 'f', 1));
     }
 
@@ -917,7 +917,7 @@ void DmrSmsManager::setDefaultFormat(int format)
     if (m_defaultFormat == format)
         return;
     m_defaultFormat = format;
-    QSettings settings(QStringLiteral("dudetronics"), QStringLiteral("droidstar"));
+    QSettings settings(QStringLiteral("M8NLR"), QStringLiteral("DigiSpotTalk"));
     settings.setValue(QStringLiteral("DMR_SMS_FORMAT"), format);
     emit settingsChanged();
 }
@@ -927,7 +927,7 @@ void DmrSmsManager::setSendPreambleCsbk(bool enabled)
     if (m_sendPreambleCsbk == enabled)
         return;
     m_sendPreambleCsbk = enabled;
-    QSettings settings(QStringLiteral("dudetronics"), QStringLiteral("droidstar"));
+    QSettings settings(QStringLiteral("M8NLR"), QStringLiteral("DigiSpotTalk"));
     settings.setValue(QStringLiteral("DMR_SMS_CSBK"), enabled);
     emit settingsChanged();
 }
