@@ -28,7 +28,7 @@ make -j"$(nproc)"
 
 - `tests/run-tests.sh` builds and runs the Qt Test suite (FEC codecs etc.) with the `gcc_64` kit; `SANITIZE=1` adds ASan/UBSan.
 - `scripts/check-versions.sh` verifies every version string agrees with `DroidStar.pro`.
-- `.github/workflows/ci.yml` runs both plus an unsigned Android build and a fatal 16 KB page-alignment check of the native libraries.
+- `.github/workflows/ci.yml` runs on pushes to `Main` and on release tags (`0.45.07d` style; a tag run is never cancelled and must match the version), with both plus an unsigned Android build and a fatal 16 KB page-alignment check of the native libraries.
 
 ## Versioning (single source)
 
@@ -42,7 +42,7 @@ DROIDSTAR_LETTER = d
 Everything else is derived: Android versionName/versionCode (`upstream digits * 100 + letter index`, `0.45.07d` → `450704`), `APP_VERSION` on Android and Windows, the Inno installer (`/DMyAppVersion=`), and `dist/` names. `scripts/version.sh` prints it.
 
 Version-bump checklist:
-1. Publish the current letter, then bump `DROIDSTAR_LETTER` (or set a new upstream version and `a`).
+1. Publish the current letter: push `Main`, then `git tag <ver> && git push origin <ver>` (this starts the CI run for the released commit; the tag must equal `scripts/version.sh`), then `gh release create <ver>` with the APK, Windows zip and `.sha256` files. Then bump `DROIDSTAR_LETTER` (or set a new upstream version and `a`).
 2. Add the new letter to the "Unreleased" note in both `CHANGELOG-Android.md` and `CHANGELOG-Windows.md` (shared letter; platform-only changes are marked).
 3. `scripts/check-versions.sh`, then build both platforms.
 
