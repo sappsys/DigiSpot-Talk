@@ -124,6 +124,12 @@ DigiSpotTalk::DigiSpotTalk(QObject *parent) :
 #endif
     check_host_files();
     discover_devices();
+#ifndef Q_OS_ANDROID
+    // Android reports USB changes itself; on the desktop look for sticks plugged in or removed.
+    QTimer *serialPoll = new QTimer(this);
+    connect(serialPoll, &QTimer::timeout, this, &DigiSpotTalk::poll_serial_devices);
+    serialPoll->start(3000);
+#endif
     process_settings();
 
     m_hoselineNam = new QNetworkAccessManager(this);
@@ -284,6 +290,34 @@ void DigiSpotTalk::discover_devices()
         ++i;
     }
     emit update_devices();
+}
+
+#ifndef Q_OS_ANDROID
+void DigiSpotTalk::poll_serial_devices()
+{
+    // The choice only applies when connecting, so leave the lists alone during a connection.
+    if (connect_status != Mode::DISCONNECTED) {
+        return;
+    }
+    const QStringList found = SerialAMBE::discover_devices().values();
+    if (found == m_vocoders.mid(1)) {
+        return;
+    }
+    m_vocoders = QStringList("Software vocoder") + found;
+    m_modems = QStringList("None") + found;
+    emit update_devices();
+}
+#endif
+
+void DigiSpotTalk::on_vocoder_problem(QString reason)
+{
+    if (sender() && sender() != m_mode) {
+        return;   // late message from a mode that is already being replaced
+    }
+    emit update_log("AMBE stick not used: " + reason + ". Using the software vocoder.");
+    emit swtx_state(1);
+    emit swrx_state(1);
+    emit vocoder_problem(reason);
 }
 
 void DigiSpotTalk::download_file(QString f, bool u)
@@ -767,13 +801,11 @@ void DigiSpotTalk::process_connect()
 
         QString vocoder = "";
         if( (m_vocoder != "Software vocoder") && (m_vocoder.contains(':')) ){
-            QStringList vl = m_vocoder.split(':');
-            vocoder = vl.at(1);
+            vocoder = m_vocoder.section(':', -1);   // the description may contain a colon
         }
         QString modem = "";
         if( (m_modem != "None") && (m_modem.contains(':')) ){
-            QStringList ml = m_modem.split(':');
-            modem = ml.at(1);
+            modem = m_modem.section(':', -1);
         }
 
         const bool txInvert = true;
@@ -820,6 +852,7 @@ void DigiSpotTalk::process_connect()
         connect(this, SIGNAL(module_changed(char)), m_mode, SLOT(module_changed(char)));
         connect(m_mode, SIGNAL(update(Mode::MODEINFO)), this, SLOT(update_data(Mode::MODEINFO)));
         connect(m_mode, SIGNAL(update_log(QString)), this, SLOT(updatelog(QString)));
+        connect(m_mode, SIGNAL(vocoder_problem(QString)), this, SLOT(on_vocoder_problem(QString)));
         connect(m_mode, SIGNAL(update_output_level(unsigned short)), this, SLOT(update_output_level(unsigned short)));
         connect(m_modethread, SIGNAL(started()), m_mode, SLOT(begin_connect()));
         connect(this, SIGNAL(input_source_changed(int,QString)), m_mode, SLOT(input_src_changed(int,QString)));

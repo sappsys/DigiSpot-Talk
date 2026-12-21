@@ -195,8 +195,34 @@ void Mode::reconnect()
     //send_disconnect();
     begin_connect();
 }
+// The AMBE stick cannot be used: say why and carry on with the software vocoder.
+void Mode::ambe_failed(QString reason)
+{
+    if(!m_ambedev){
+        return;
+    }
+    m_hwrx = false;
+    m_hwtx = false;
+    m_ambedev->disconnect(this);
+    m_ambedev->deleteLater();
+    m_ambedev = nullptr;
+    m_modeinfo.hw_vocoder_loaded = false;
+    m_modeinfo.ambeprodid = "Not working: " + reason;
+    m_modeinfo.ambeverstr.clear();
+    emit vocoder_problem(reason);
+    if(!m_ambeReady && (m_modemport == "")){
+        host_lookup();
+    }
+    else{
+        emit update(m_modeinfo);
+    }
+}
+
 void Mode::ambe_connect_status(bool s)
 {
+    if(!m_ambedev){
+        return;
+    }
     if(s){
         m_modeinfo.ambedesc = m_ambedev->get_ambe_description();
         m_modeinfo.ambeprodid = m_ambedev->get_ambe_prodid();
@@ -260,7 +286,11 @@ void Mode::begin_connect()
         m_ambedev = new SerialAMBE(m_mode);
         connect(m_ambedev, SIGNAL(connected(bool)), this, SLOT(ambe_connect_status(bool)));
         connect(m_ambedev, SIGNAL(data_ready()), this, SLOT(get_ambe()));
+        m_ambeReady = false;
+        connect(m_ambedev, &SerialAMBE::ambedev_ready, this, [this]() { m_ambeReady = true; });
         connect(m_ambedev, SIGNAL(ambedev_ready()), this, SLOT(host_lookup()));
+        // Queued: it can be raised from inside a write, while the caller still uses m_ambedev.
+        connect(m_ambedev, SIGNAL(failed(QString)), this, SLOT(ambe_failed(QString)), Qt::QueuedConnection);
         m_ambedev->connect_to_serial(m_vocoder);
     }
     else{

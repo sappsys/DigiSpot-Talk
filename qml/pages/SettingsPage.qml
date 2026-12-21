@@ -819,7 +819,8 @@ Page {
                         text: qsTr("Rescan devices")
                         glyph: "\uf021"
                         onClicked: {
-                            if (!page.app) return
+                            if (!page.app || !page.digispottalkRef) return
+                            page.digispottalkRef.rescan_devices()
                             page.app.refreshAudioDevices()
                             page.app.refreshSerialDevices()
                             page.app.notify(qsTr("Device list refreshed"), "", null, "success")

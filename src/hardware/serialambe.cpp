@@ -75,6 +75,16 @@ const uint8_t AMBE2020[5] = {0x05, 0x00, 0x18, 0x00, 0x01};
 #define DVD_PCM_HDR1	0x81
 #define DVD_PCM_LEN		322
 
+#ifndef Q_OS_ANDROID
+// AMBE3000 sticks are sold with different UART speeds, and some do not wire up CTS (with
+// hardware flow control the port then never sends). Tried in order until the chip answers.
+struct AmbeProbe { qint32 baud; bool hwFlow; };
+static const AmbeProbe AMBE_PROBES[] = {
+	{460800, true}, {460800, false}, {230400, true}, {230400, false}, {921600, true}, {921600, false}
+};
+static const int AMBE_PROBE_COUNT = sizeof(AMBE_PROBES) / sizeof(AMBE_PROBES[0]);
+#endif
+
 static inline int16_t clamp_pcm(qreal v)
 {
 	if(v > 32767.0) return 32767;
@@ -142,7 +152,13 @@ QMap<QString, QString> SerialAMBE::discover_devices()
 				+ "Vendor Identifier: " + (serialPortInfo.hasVendorIdentifier() ? QByteArray::number(serialPortInfo.vendorIdentifier(), 16) : blankString) + ENDLINE
 				+ "Product Identifier: " + (serialPortInfo.hasProductIdentifier() ? QByteArray::number(serialPortInfo.productIdentifier(), 16) : blankString) + ENDLINE;
             //fprintf(stderr, "%s", out.toStdString().c_str());fflush(stderr);
-			devlist[serialPortInfo.systemLocation()] = serialPortInfo.description() + ":" + serialPortInfo.systemLocation();
+#ifdef Q_OS_WIN
+			// "USB Serial Port:COM5" rather than "USB Serial Port:\\.\COM5"
+			const QString port = serialPortInfo.portName();
+#else
+			const QString port = serialPortInfo.systemLocation();
+#endif
+			devlist[port] = serialPortInfo.description() + ":" + port;
 		}
 	}
 #else
@@ -164,6 +180,7 @@ void SerialAMBE::connect_to_serial(QString p)
 		if(!m_serial){
 			m_serial = new QSerialPort(this);
 		}
+		m_serial->setPortName(p);	// before QSerialPortInfo, which looks the port up by name
 		QSerialPortInfo info(*m_serial);
 		QString out = "Port: " + info.portName() + ENDLINE
 			+ "Location: " + info.systemLocation() + ENDLINE
@@ -187,8 +204,8 @@ void SerialAMBE::connect_to_serial(QString p)
 		AndroidSerialPort::GetInstance().claim(this);
         connect(m_serial, SIGNAL(device_ready()), this, SLOT(config_ambe()));
         //connect(m_serial, SIGNAL(device_denied()), this, SLOT(config_ambe()));
-#endif
 		m_serial->setPortName(p);
+#endif
 		m_serial->setBaudRate(br);
 		m_serial->setDataBits(QSerialPort::Data8);
 		m_serial->setStopBits(QSerialPort::OneStop);
@@ -197,16 +214,40 @@ void SerialAMBE::connect_to_serial(QString p)
 		if (m_serial->open(QIODevice::ReadWrite)) {
 #ifndef Q_OS_ANDROID
 			connect(m_serial, &QSerialPort::readyRead, this, &SerialAMBE::process_serial);
+			connect(m_serial, &QSerialPort::errorOccurred, this, &SerialAMBE::handle_port_error);
+			m_probe = 0;
             config_ambe();
 #else
 			connect(m_serial, SIGNAL(data_received(QByteArray)), this, SLOT(receive_serial(QByteArray)));
 #endif
 		}
 		else{
-			qDebug() << "Error: Failed to open device.";
+#ifdef Q_OS_ANDROID
+			qWarning() << "SerialAMBE: failed to open the USB device";
+#else
+			qWarning() << "SerialAMBE: failed to open" << p << m_serial->errorString();
+			const QString port = info.portName().isEmpty() ? p : info.portName();
+			if(m_serial->error() == QSerialPort::PermissionError){
+				emit failed(tr("%1 is in use by another program").arg(port));
+			}
+			else{
+				emit failed(tr("%1 could not be opened (%2)").arg(port, m_serial->errorString()));
+			}
+#endif
 		}
 	}
 }
+
+#ifndef Q_OS_ANDROID
+void SerialAMBE::handle_port_error(QSerialPort::SerialPortError e)
+{
+	// Other errors are harmless here (e.g. setting RTS by hand under hardware flow control).
+	if(e == QSerialPort::ResourceError){
+		++m_configGen;	// stop any config run
+		emit failed(tr("the device was unplugged or stopped responding"));
+	}
+}
+#endif
 
 void SerialAMBE::config_ambe()
 {
@@ -224,8 +265,20 @@ void SerialAMBE::config_ambe()
 
 	// Same byte order and 100 ms gaps as before, but driven by timers instead of
 	// QThread::msleep so the mode thread keeps running while the chip answers.
+#ifndef Q_OS_ANDROID
+	const AmbeProbe probe = AMBE_PROBES[m_probe];
+	m_answered = false;
+	m_serial->clear();	// drop bytes stuck behind the previous speed or flow control
+	m_serial->setBaudRate(probe.baud);
+	m_serial->setFlowControl(probe.hwFlow ? QSerialPort::HardwareControl : QSerialPort::NoFlowControl);
+	m_serial->setDataTerminalReady(true);	// Linux raises DTR on open, Windows does not
+	if(!probe.hwFlow){
+		m_serial->setRequestToSend(true);
+	}
+#else
 	m_serial->setFlowControl(QSerialPort::HardwareControl);
 	m_serial->setRequestToSend(true);
+#endif
 	write_packet(AMBE3000_PARITY_DISABLE, sizeof(AMBE3000_PARITY_DISABLE));
 	QTimer::singleShot(100, this, [this, gen]() {
 		if(gen != m_configGen) return;
@@ -235,6 +288,17 @@ void SerialAMBE::config_ambe()
 			write_packet(AMBE3000_VERSION, sizeof(AMBE3000_VERSION));
 			QTimer::singleShot(100, this, [this, gen]() {
 				if(gen != m_configGen) return;
+#ifndef Q_OS_ANDROID
+				if(!m_answered){
+					if(++m_probe < AMBE_PROBE_COUNT){
+						config_ambe();
+					}
+					else{
+						emit failed(tr("no AMBE3000 chip answered on this port"));
+					}
+					return;
+				}
+#endif
 				config_ambe_rate(gen);
 			});
 		});
@@ -491,6 +555,12 @@ void SerialAMBE::process_serial_3000()
 		}
 
 		if(len >= 1){
+#ifndef Q_OS_ANDROID
+			const uint8_t field = (uint8_t)m_serialdata[4];
+			if((field == AMBE3000_PKT_PARITYMODE) || (field == AMBE3000_PKT_PRODID) || (field == AMBE3000_PKT_VERSTRING)){
+				m_answered = true;
+			}
+#endif
 			switch((uint8_t)m_serialdata[4]){
 			case AMBE3000_PKT_PARITYMODE:
 				if((len >= 2) && !m_serialdata[5]){

@@ -2171,6 +2171,11 @@ ApplicationWindow {
             window.refreshSerialDevices()
         }
 
+        function onVocoder_problem(reason) {
+            window.notify(qsTr("AMBE stick: %1. Using the software vocoder.").arg(reason), qsTr("Settings"),
+                          function() { window.requestNavigate("settings") }, "warning")
+        }
+
         function onPlaybackDevicesChanged() { window.refreshAudioDevices() }
         function onCaptureDevicesChanged() { window.refreshAudioDevices() }
 

@@ -139,12 +139,14 @@ signals:
     void update(Mode::MODEINFO);
     void update_log(QString);
     void update_output_level(unsigned short);
+    void vocoder_problem(QString reason);
 public slots:
     virtual void send_disconnect(){}
     virtual void hostname_lookup(QHostInfo){}
     virtual void mmdvm_direct_connect(){}
 
     void ambe_connect_status(bool);
+    void ambe_failed(QString);
     void mmdvm_connect_status(bool);
     void begin_connect();
     void input_src_changed(int id, QString t) { m_ttsid = id; m_ttstext = t; }
@@ -155,8 +157,8 @@ public slots:
     void in_audio_vol_changed(qreal);
     void out_audio_vol_changed(qreal);
     bool load_vocoder_plugin();
-    void swrx_state_changed(int s) {m_hwrx = !s; }
-    void swtx_state_changed(int s) {m_hwtx = !s; }
+    void swrx_state_changed(int s) {m_hwrx = !s && m_ambedev; }
+    void swtx_state_changed(int s) {m_hwtx = !s && m_ambedev; }
     void agc_state_changed(int s);
     void mycall_changed(QString mc) { m_txmycall = mc; }
     void urcall_changed(QString uc) { m_txurcall = uc; }
@@ -291,6 +293,7 @@ protected:
     SerialAMBE *m_ambedev = nullptr;
     bool m_hwrx = false;
     bool m_hwtx = false;
+    bool m_ambeReady = false;   // the AMBE device is set up and the network connect has started
     bool m_ipv6 = false;
     std::atomic<bool> m_autoTxPunch { false };
 

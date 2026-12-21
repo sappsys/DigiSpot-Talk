@@ -70,6 +70,11 @@ private:
 	void process_serial_2020();
 	void process_serial_3000();
 	void config_ambe_rate(quint32 gen);
+#ifndef Q_OS_ANDROID
+	void handle_port_error(QSerialPort::SerialPortError e);
+	int m_probe = 0;		// index into the speed / flow control combinations
+	bool m_answered = false;	// the chip replied to a config packet
+#endif
 	void write_packet(const uint8_t *, int);
 	bool owns_port() const;
 	bool get_ambe_2020(uint8_t *ambe);
@@ -83,6 +88,8 @@ signals:
 	void connected(bool);
 	void data_ready();
     void ambedev_ready();
+	// The device could not be opened, never answered, or was unplugged. Text is for the user.
+	void failed(QString);
 };
 
 #endif // SERIALAMBE_H

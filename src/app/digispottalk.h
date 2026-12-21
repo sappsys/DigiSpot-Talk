@@ -101,6 +101,8 @@ signals:
     // the files that could not be fetched (their previous copies are kept).
     void listsUpdateFinished(int updated, int failedCount, const QString &failed);
     void open_vocoder_dialog();
+    // The selected AMBE stick cannot be used; the software vocoder has taken over.
+    void vocoder_problem(QString reason);
     void update_settings();
     void connect_status_changed(int c);
     void in_audio_vol_changed(qreal);
@@ -232,6 +234,7 @@ public slots:
     void set_ipv6(bool ipv6) { m_ipv6 = ipv6; save_settings(); }
     void set_vocoder(QString vocoder) { m_vocoder = vocoder; }
     void set_modem(QString modem) { m_modem = modem; }
+    void rescan_devices() { discover_devices(); }
     void set_playback(QString playback)
     {
         m_playback = mapFriendlyNameToDeviceSafe(playback);
@@ -713,6 +716,10 @@ private slots:
     void keepScreenOn();
 #endif
     void discover_devices();
+    void on_vocoder_problem(QString reason);
+#ifndef Q_OS_ANDROID
+    void poll_serial_devices();
+#endif
     void process_dstar_hosts(QString);
     void process_ysf_hosts();
     void process_fcs_rooms();
