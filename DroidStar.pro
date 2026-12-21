@@ -20,7 +20,7 @@ QMAKE_LFLAGS_WINDOWS += --enable-stdcall-fixup
 #   0.45.07a -> 450701, 0.45.07d -> 450704, 0.45.08a -> 450801.
 # ---------------------------------------------------------------------------
 DROIDSTAR_UPSTREAM_VERSION = 0.45.07
-DROIDSTAR_LETTER = d
+DROIDSTAR_LETTER = e
 
 DS_VERSION_PARTS = $$split(DROIDSTAR_UPSTREAM_VERSION, .)
 DS_VERSION_DIGITS = $$member(DS_VERSION_PARTS, 1)$$member(DS_VERSION_PARTS, 2)
